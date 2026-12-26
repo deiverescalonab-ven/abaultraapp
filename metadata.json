@@ -1,0 +1,6 @@
+{
+  "name": "aba ultra",
+  "description": "Control centralizado de instalaciones de fibra óptica con sincronización en tiempo real en Firebase, acceso con Google y biometría, gestión de centrales, áreas, nodos, FATs y clientes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

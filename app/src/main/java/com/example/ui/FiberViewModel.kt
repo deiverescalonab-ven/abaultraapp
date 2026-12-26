@@ -1,0 +1,224 @@
+package com.example.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.ActivityLog
+import com.example.data.FatTerminal
+import com.example.data.FiberCentral
+import com.example.data.FiberOnu
+import com.example.data.FiberRepository
+import com.example.data.LogCategory
+import com.example.data.NetworkArea
+import com.example.data.SupportTicket
+import com.example.data.UiState
+import com.example.data.UserProfile
+import com.example.data.UserRole
+import com.example.data.userFriendlyFirestoreError
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class FiberViewModel(
+    private val repository: FiberRepository,
+    val currentUserId: String
+) : ViewModel() {
+
+    private val _selectedArea = MutableStateFlow<NetworkArea?>(null)
+    val selectedArea: StateFlow<NetworkArea?> = _selectedArea.asStateFlow()
+
+    private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
+
+    private val _notificationEvents = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 8)
+    val notificationEvents: SharedFlow<Pair<String, String>> = _notificationEvents.asSharedFlow()
+
+    private fun <T> Flow<T>.toUiState(): StateFlow<UiState<T>> =
+        this.map<T, UiState<T>> { UiState.Success(it) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val root = firestoreError ?: error
+                emit(UiState.Error(userFriendlyFirestoreError(root)))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = UiState.Loading
+            )
+
+    val profileState: StateFlow<UiState<UserProfile?>> = repository.observeProfile(currentUserId).toUiState()
+    val centralsState: StateFlow<UiState<List<FiberCentral>>> = repository.observeCentrals(currentUserId).toUiState()
+    val onusState: StateFlow<UiState<List<FiberOnu>>> = repository.observeOnus(currentUserId).toUiState()
+    val fatsState: StateFlow<UiState<List<FatTerminal>>> = repository.observeFats(currentUserId).toUiState()
+    val ticketsState: StateFlow<UiState<List<SupportTicket>>> = repository.observeSupportTickets(currentUserId).toUiState()
+    val activityLogsState: StateFlow<UiState<List<ActivityLog>>> = repository.observeActivityLogs(currentUserId).toUiState()
+
+    private val _allUsersState = MutableStateFlow<UiState<List<UserProfile>>>(UiState.Loading)
+    val allUsersState: StateFlow<UiState<List<UserProfile>>> = _allUsersState.asStateFlow()
+    private var usersListenerStarted = false
+
+    init {
+        viewModelScope.launch {
+            repository.ensureUserProfile().onFailure { error ->
+                _snackbarEvents.tryEmit(userFriendlyFirestoreError(error))
+            }
+        }
+    }
+
+    fun startSupervisorUsersListener() {
+        if (usersListenerStarted) return
+        usersListenerStarted = true
+        viewModelScope.launch {
+            repository.observeAllUsers(currentUserId)
+                .map<List<UserProfile>, UiState<List<UserProfile>>> { UiState.Success(it) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val root = firestoreError ?: error
+                    emit(UiState.Error(userFriendlyFirestoreError(root)))
+                }
+                .collect { _allUsersState.value = it }
+        }
+    }
+
+    fun selectArea(area: NetworkArea?) {
+        _selectedArea.value = area
+    }
+
+    fun saveCentral(central: FiberCentral, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.saveCentral(central)
+                .onSuccess {
+                    val verb = if (central.id.isBlank()) "registrada" else "actualizada"
+                    _snackbarEvents.tryEmit("Central ${central.code} $verb.")
+                    _notificationEvents.tryEmit("Central $verb · ${central.code}" to "${central.name} (${central.areaEnum.shortLabel})")
+                    onDone()
+                }
+                .onFailure { _snackbarEvents.tryEmit(userFriendlyFirestoreError(it)) }
+        }
+    }
+
+    fun saveOnu(onu: FiberOnu, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.saveOnu(onu)
+                .onSuccess {
+                    val verb = if (onu.id.isBlank()) "registrada" else "actualizada"
+                    _snackbarEvents.tryEmit("ONU ${onu.serialNumber.uppercase()} $verb.")
+                    _notificationEvents.tryEmit("ONU $verb" to "${onu.serialNumber.uppercase()} · ${onu.clientName}")
+                    onDone()
+                }
+                .onFailure { _snackbarEvents.tryEmit(userFriendlyFirestoreError(it)) }
+        }
+    }
+
+    fun saveFat(fat: FatTerminal, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.saveFat(fat)
+                .onSuccess {
+                    val verb = if (fat.id.isBlank()) "registrada" else "actualizada"
+                    _snackbarEvents.tryEmit("FAT ${fat.code} $verb.")
+                    _notificationEvents.tryEmit("FAT $verb · ${fat.code}" to "${fat.usedPorts}/${fat.totalPorts} pts · ${fat.opticalPowerDbm} dBm")
+                    onDone()
+                }
+                .onFailure { _snackbarEvents.tryEmit(userFriendlyFirestoreError(it)) }
+        }
+    }
+
+    fun saveSupportTicket(ticket: SupportTicket, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.saveSupportTicket(ticket)
+                .onSuccess {
+                    val verb = if (ticket.id.isBlank()) "creada" else "actualizada"
+                    _snackbarEvents.tryEmit("${ticket.typeEnum.label} ${ticket.ticketCode.uppercase()} $verb.")
+                    _notificationEvents.tryEmit(
+                        "${ticket.typeEnum.label} $verb" to "${ticket.clientName} · ${ticket.statusEnum.label}"
+                    )
+                    onDone()
+                }
+                .onFailure { _snackbarEvents.tryEmit(userFriendlyFirestoreError(it)) }
+        }
+    }
+
+    fun deleteItem(collection: String, id: String, label: String) {
+        viewModelScope.launch {
+            repository.deleteDocument(collection, id)
+                .onSuccess { _snackbarEvents.tryEmit("$label eliminado.") }
+                .onFailure { _snackbarEvents.tryEmit(userFriendlyFirestoreError(it)) }
+        }
+    }
+
+    fun markLogRead(logId: String) {
+        viewModelScope.launch { repository.markLogRead(logId) }
+    }
+
+    fun updateOwnProfile(
+        displayName: String,
+        phone: String,
+        avatarKey: String,
+        assignedArea: String,
+        biometricEnabled: Boolean,
+        notificationsEnabled: Boolean
+    ) {
+        viewModelScope.launch {
+            repository.updateOwnProfile(
+                displayName = displayName,
+                phone = phone,
+                avatarKey = avatarKey,
+                assignedArea = assignedArea,
+                biometricEnabled = biometricEnabled,
+                notificationsEnabled = notificationsEnabled
+            )
+                .onSuccess { _snackbarEvents.tryEmit("Perfil actualizado y sincronizado en Firebase.") }
+                .onFailure { _snackbarEvents.tryEmit(userFriendlyFirestoreError(it)) }
+        }
+    }
+
+    fun updateUserBySupervisor(
+        targetUid: String,
+        newRole: UserRole,
+        assignedArea: String,
+        active: Boolean
+    ) {
+        viewModelScope.launch {
+            repository.updateUserBySupervisor(targetUid, newRole, assignedArea, active)
+                .onSuccess { _snackbarEvents.tryEmit("Rol y permisos actualizados.") }
+                .onFailure { _snackbarEvents.tryEmit(userFriendlyFirestoreError(it)) }
+        }
+    }
+
+    fun emitReportLog(type: String, detail: String) {
+        viewModelScope.launch {
+            repository.logActivity("Reporte $type", detail, LogCategory.REPORTE, "TODAS")
+            _notificationEvents.tryEmit("Reporte $type listo" to detail)
+        }
+    }
+
+    fun emitMessage(message: String) {
+        _snackbarEvents.tryEmit(message)
+    }
+
+    fun sendTestAlert() {
+        viewModelScope.launch {
+            val title = "Alerta operativa aba ultra"
+            val msg = "Sincronización en tiempo real verificada para las 4 áreas."
+            repository.logActivity(title, msg, LogCategory.ALERTA, "TODAS")
+            _notificationEvents.tryEmit(title to msg)
+            _snackbarEvents.tryEmit("Notificación de prueba enviada.")
+        }
+    }
+}

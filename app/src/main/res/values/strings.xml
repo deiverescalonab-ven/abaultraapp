@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">aba ultra</string>
+    <string name="splash_tagline">100% Fibra Óptica</string>
+    <string name="splash_status_sync">Sincronizando red en tiempo real…</string>
+    <string name="login_title">¡Bienvenido de nuevo!</string>
+    <string name="login_subtitle">Debes identificarte con tu cuenta autorizada para controlar la red de fibra óptica.</string>
+    <string name="login_google_cta">Continuar con Google</string>
+    <string name="login_biometric_cta">Ingresar con huella</string>
+    <string name="login_need_help">¿Necesitas ayuda?</string>
+    <string name="nav_home">Inicio</string>
+    <string name="nav_network">Red</string>
+    <string name="nav_support">Soporte</string>
+    <string name="nav_settings">Config</string>
+    <string name="dashboard_title">Servicios</string>
+    <string name="dashboard_subtitle">Control centralizado de fibra óptica</string>
+    <string name="badge_active">Activo</string>
+    <string name="notification_channel_name">Alertas de Red aba ultra</string>
+    <string name="notification_channel_desc">Notificaciones de avances técnicos, FATs y nodos en tiempo real.</string>
+    <string name="cd_aba_logo">Logo aba ultra 100% fibra</string>
+    <string name="cd_robot_mascot">Asistente aba ultra</string>
+    <string name="cd_biometric_button">Autenticar con huella digital o biometría</string>
+    <string name="cd_notifications">Notificaciones y bitácora</string>
+    <string name="cd_user_avatar">Foto de perfil</string>
+    <string name="cd_capture_gps">Capturar coordenadas GPS actuales</string>
+    <string name="cd_add_item">Agregar registro</string>
+    <string name="cd_edit_item">Editar registro</string>
+    <string name="cd_delete_item">Eliminar registro</string>
+</resources>

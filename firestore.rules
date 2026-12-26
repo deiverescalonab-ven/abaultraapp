@@ -1,0 +1,379 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             'email' in request.auth.token &&
+             request.auth.token.email == 'deiver.escalonab@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isSupervisor() {
+      return isSignedIn() && (
+        isAdmin() ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['SUPERVISOR', 'ADMIN'])
+      );
+    }
+
+    function isValidArea(area) {
+      return area in ['AREA_1', 'AREA_2', 'AREA_3', 'AREA_4'];
+    }
+
+    function isValidAreaOrAll(area) {
+      return area in ['AREA_1', 'AREA_2', 'AREA_3', 'AREA_4', 'TODAS'];
+    }
+
+    function isValidRole(role) {
+      return role in ['ADMIN', 'SUPERVISOR', 'TECNICO', 'CONSULTA'];
+    }
+
+    function isValidLatLng(lat, lng) {
+      return lat is number && lat >= -90.0 && lat <= 90.0 &&
+             lng is number && lng >= -180.0 && lng <= 180.0;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidUserProfile(data, userId) {
+      return data.uid is string && data.uid == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             isOptionalString(data, 'email', 150) &&
+             isOptionalString(data, 'phone', 30) &&
+             isOptionalString(data, 'photoUrl', 500) &&
+             isOptionalString(data, 'avatarKey', 40) &&
+             isValidRole(data.role) &&
+             isValidAreaOrAll(data.assignedArea) &&
+             data.biometricEnabled is bool &&
+             data.notificationsEnabled is bool &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCentral(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.code is string && data.code.size() >= 2 && data.code.size() <= 40 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             isValidArea(data.area) &&
+             data.address is string && data.address.size() >= 1 && data.address.size() <= 240 &&
+             isValidLatLng(data.latitude, data.longitude) &&
+             data.capacityPorts is int && data.capacityPorts >= 1 && data.capacityPorts <= 100000 &&
+             data.status in ['ACTIVA', 'EN_OBRA', 'MANTENIMIENTO'] &&
+             isOptionalString(data, 'notes', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNode(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.centralId is string && data.centralId.size() <= 128 &&
+             data.centralCode is string && data.centralCode.size() >= 1 && data.centralCode.size() <= 40 &&
+             data.code is string && data.code.size() >= 2 && data.code.size() <= 40 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             isValidArea(data.area) &&
+             isValidLatLng(data.latitude, data.longitude) &&
+             data.oltModel is string && data.oltModel.size() >= 1 && data.oltModel.size() <= 80 &&
+             data.totalFats is int && data.totalFats >= 0 && data.totalFats <= 10000 &&
+             data.status in ['OPERATIVO', 'DESPLIEGUE', 'INCIDENCIA'] &&
+             data.technicianName is string && data.technicianName.size() >= 1 && data.technicianName.size() <= 100 &&
+             isOptionalString(data, 'notes', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidOnu(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.serialNumber is string && data.serialNumber.size() >= 2 && data.serialNumber.size() <= 60 &&
+             data.model is string && data.model.size() >= 1 && data.model.size() <= 80 &&
+             data.fatId is string && data.fatId.size() <= 128 &&
+             data.fatCode is string && data.fatCode.size() >= 1 && data.fatCode.size() <= 40 &&
+             data.centralId is string && data.centralId.size() <= 128 &&
+             data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120 &&
+             isValidArea(data.area) &&
+             data.opticalPowerDbm is number && data.opticalPowerDbm >= -60.0 && data.opticalPowerDbm <= 15.0 &&
+             isValidLatLng(data.latitude, data.longitude) &&
+             data.status in ['ACTIVA', 'PENDIENTE', 'SIN_SENAL', 'RETIRADA'] &&
+             isOptionalString(data, 'notes', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFat(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.nodeId is string && data.nodeId.size() <= 128 &&
+             data.nodeCode is string && data.nodeCode.size() >= 1 && data.nodeCode.size() <= 40 &&
+             data.centralId is string && data.centralId.size() <= 128 &&
+             data.code is string && data.code.size() >= 2 && data.code.size() <= 40 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             isValidArea(data.area) &&
+             isValidLatLng(data.latitude, data.longitude) &&
+             data.totalPorts is int && data.totalPorts >= 1 && data.totalPorts <= 128 &&
+             data.usedPorts is int && data.usedPorts >= 0 && data.usedPorts <= data.totalPorts &&
+             data.opticalPowerDbm is number && data.opticalPowerDbm >= -60.0 && data.opticalPowerDbm <= 15.0 &&
+             data.status in ['ACTIVA', 'PARCIAL', 'SATURADA', 'PENDIENTE'] &&
+             isOptionalString(data, 'notes', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidClient(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.fatId is string && data.fatId.size() <= 128 &&
+             data.fatCode is string && data.fatCode.size() >= 1 && data.fatCode.size() <= 40 &&
+             data.nodeId is string && data.nodeId.size() <= 128 &&
+             isValidArea(data.area) &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+             data.contractNumber is string && data.contractNumber.size() >= 1 && data.contractNumber.size() <= 60 &&
+             data.phone is string && data.phone.size() <= 30 &&
+             data.address is string && data.address.size() >= 1 && data.address.size() <= 240 &&
+             data.portNumber is int && data.portNumber >= 1 && data.portNumber <= 128 &&
+             data.planMbps is int && data.planMbps >= 1 && data.planMbps <= 100000 &&
+             isValidLatLng(data.latitude, data.longitude) &&
+             data.installStatus in ['INSTALADO', 'EN_PROCESO', 'PENDIENTE', 'SUSPENDIDO'] &&
+             data.technicianName is string && data.technicianName.size() >= 1 && data.technicianName.size() <= 100 &&
+             isOptionalString(data, 'notes', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSupportTicket(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.ticketCode is string && data.ticketCode.size() >= 2 && data.ticketCode.size() <= 40 &&
+             data.type in ['INSTALACION', 'REPARACION'] &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+             data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 120 &&
+             data.contractNumber is string && data.contractNumber.size() <= 60 &&
+             data.fatCode is string && data.fatCode.size() <= 40 &&
+             data.onuSerial is string && data.onuSerial.size() <= 60 &&
+             isValidArea(data.area) &&
+             data.priority in ['ALTA', 'MEDIA', 'BAJA'] &&
+             data.status in ['PENDIENTE', 'EN_PROCESO', 'COMPLETADA', 'CANCELADA'] &&
+             data.technicianName is string && data.technicianName.size() >= 1 && data.technicianName.size() <= 100 &&
+             data.address is string && data.address.size() <= 240 &&
+             isValidLatLng(data.latitude, data.longitude) &&
+             isOptionalString(data, 'notes', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidActivityLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+             data.category in ['INSTALACION', 'REPARACION', 'NODO', 'ONU', 'FAT', 'ALERTA', 'REPORTE', 'SISTEMA'] &&
+             isValidAreaOrAll(data.area) &&
+             data.read is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- ADMINS (trusted read-only marker docs) ---
+    match /admins/{adminId} {
+      allow get: if isOwner(adminId) && isValidId(adminId);
+      allow list, create, update, delete: if false;
+    }
+
+    // --- USER PROFILES (Supervisors & Admins can list/manage roles; users CANNOT change own role) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isSupervisor());
+      allow list: if isSupervisor();
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().keys().hasAll(['uid', 'displayName', 'role', 'assignedArea', 'biometricEnabled', 'notificationsEnabled', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'displayName', 'email', 'phone', 'photoUrl', 'avatarKey', 'role', 'assignedArea', 'biometricEnabled', 'notificationsEnabled', 'active', 'createdAt', 'updatedAt']) &&
+                       (
+                         incoming().role == 'TECNICO' ||
+                         (isAdmin() && isValidRole(incoming().role))
+                       );
+
+      allow update: if isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Owner can edit profile/avatar/preferences but NEVER role or active flag
+                         (isOwner(userId) &&
+                          incoming().role == existing().role &&
+                          incoming().active == existing().active &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'phone', 'photoUrl', 'avatarKey', 'assignedArea', 'biometricEnabled', 'notificationsEnabled', 'updatedAt'])) ||
+                         // Supervisors can manage role (SUPERVISOR/TECNICO), area, and active flag of other users
+                         (isSupervisor() &&
+                          (incoming().role in ['SUPERVISOR', 'TECNICO'] || isAdmin()) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'assignedArea', 'active', 'updatedAt']))
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId);
+
+      // --- CENTRALES ---
+      match /centrals/{centralId} {
+        allow get: if isValidId(userId) && isValidId(centralId) && (isOwner(userId) || isSupervisor());
+        allow list: if isOwner(userId) || isSupervisor();
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) && isValidId(centralId) &&
+                         isValidCentral(incoming(), userId) &&
+                         incoming().keys().hasAll(['userId', 'code', 'name', 'area', 'address', 'latitude', 'longitude', 'capacityPorts', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'code', 'name', 'area', 'address', 'latitude', 'longitude', 'capacityPorts', 'status', 'notes', 'createdAt', 'updatedAt']);
+        allow update: if (isOwner(userId) || isSupervisor()) &&
+                         isValidId(userId) && isValidId(centralId) &&
+                         isValidCentral(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'area', 'address', 'latitude', 'longitude', 'capacityPorts', 'status', 'notes', 'updatedAt']);
+        allow delete: if (isOwner(userId) || isSupervisor()) && isValidId(userId) && isValidId(centralId);
+      }
+
+      // --- NODOS ---
+      match /nodes/{nodeId} {
+        allow get: if isValidId(userId) && isValidId(nodeId) && (isOwner(userId) || isSupervisor());
+        allow list: if isOwner(userId) || isSupervisor();
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) && isValidId(nodeId) &&
+                         isValidNode(incoming(), userId) &&
+                         incoming().keys().hasAll(['userId', 'centralId', 'centralCode', 'code', 'name', 'area', 'latitude', 'longitude', 'oltModel', 'totalFats', 'status', 'technicianName', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'centralId', 'centralCode', 'code', 'name', 'area', 'latitude', 'longitude', 'oltModel', 'totalFats', 'status', 'technicianName', 'notes', 'createdAt', 'updatedAt']);
+        allow update: if (isOwner(userId) || isSupervisor()) &&
+                         isValidId(userId) && isValidId(nodeId) &&
+                         isValidNode(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['centralId', 'centralCode', 'code', 'name', 'area', 'latitude', 'longitude', 'oltModel', 'totalFats', 'status', 'technicianName', 'notes', 'updatedAt']);
+        allow delete: if (isOwner(userId) || isSupervisor()) && isValidId(userId) && isValidId(nodeId);
+      }
+
+      // --- ONUs ---
+      match /onus/{onuId} {
+        allow get: if isValidId(userId) && isValidId(onuId) && (isOwner(userId) || isSupervisor());
+        allow list: if isOwner(userId) || isSupervisor();
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) && isValidId(onuId) &&
+                         isValidOnu(incoming(), userId) &&
+                         incoming().keys().hasAll(['userId', 'serialNumber', 'model', 'fatId', 'fatCode', 'centralId', 'clientName', 'area', 'opticalPowerDbm', 'latitude', 'longitude', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'serialNumber', 'model', 'fatId', 'fatCode', 'centralId', 'clientName', 'area', 'opticalPowerDbm', 'latitude', 'longitude', 'status', 'notes', 'createdAt', 'updatedAt']);
+        allow update: if (isOwner(userId) || isSupervisor()) &&
+                         isValidId(userId) && isValidId(onuId) &&
+                         isValidOnu(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['serialNumber', 'model', 'fatId', 'fatCode', 'centralId', 'clientName', 'area', 'opticalPowerDbm', 'latitude', 'longitude', 'status', 'notes', 'updatedAt']);
+        allow delete: if (isOwner(userId) || isSupervisor()) && isValidId(userId) && isValidId(onuId);
+      }
+
+      // --- TERMINALES FAT ---
+      match /fats/{fatId} {
+        allow get: if isValidId(userId) && isValidId(fatId) && (isOwner(userId) || isSupervisor());
+        allow list: if isOwner(userId) || isSupervisor();
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) && isValidId(fatId) &&
+                         isValidFat(incoming(), userId) &&
+                         incoming().keys().hasAll(['userId', 'nodeId', 'nodeCode', 'centralId', 'code', 'name', 'area', 'latitude', 'longitude', 'totalPorts', 'usedPorts', 'opticalPowerDbm', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'nodeId', 'nodeCode', 'centralId', 'code', 'name', 'area', 'latitude', 'longitude', 'totalPorts', 'usedPorts', 'opticalPowerDbm', 'status', 'notes', 'createdAt', 'updatedAt']);
+        allow update: if (isOwner(userId) || isSupervisor()) &&
+                         isValidId(userId) && isValidId(fatId) &&
+                         isValidFat(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['nodeId', 'nodeCode', 'centralId', 'code', 'name', 'area', 'latitude', 'longitude', 'totalPorts', 'usedPorts', 'opticalPowerDbm', 'status', 'notes', 'updatedAt']);
+        allow delete: if (isOwner(userId) || isSupervisor()) && isValidId(userId) && isValidId(fatId);
+      }
+
+      // --- CLIENTES ---
+      match /clients/{clientId} {
+        allow get: if isValidId(userId) && isValidId(clientId) && (isOwner(userId) || isSupervisor());
+        allow list: if isOwner(userId) || isSupervisor();
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) && isValidId(clientId) &&
+                         isValidClient(incoming(), userId) &&
+                         incoming().keys().hasAll(['userId', 'fatId', 'fatCode', 'nodeId', 'area', 'fullName', 'contractNumber', 'phone', 'address', 'portNumber', 'planMbps', 'latitude', 'longitude', 'installStatus', 'technicianName', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'fatId', 'fatCode', 'nodeId', 'area', 'fullName', 'contractNumber', 'phone', 'address', 'portNumber', 'planMbps', 'latitude', 'longitude', 'installStatus', 'technicianName', 'notes', 'createdAt', 'updatedAt']);
+        allow update: if (isOwner(userId) || isSupervisor()) &&
+                         isValidId(userId) && isValidId(clientId) &&
+                         isValidClient(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['fatId', 'fatCode', 'nodeId', 'area', 'fullName', 'contractNumber', 'phone', 'address', 'portNumber', 'planMbps', 'latitude', 'longitude', 'installStatus', 'technicianName', 'notes', 'updatedAt']);
+        allow delete: if (isOwner(userId) || isSupervisor()) && isValidId(userId) && isValidId(clientId);
+      }
+
+      // --- SOPORTE (Instalaciones y Reparaciones) ---
+      match /support_tickets/{ticketId} {
+        allow get: if isValidId(userId) && isValidId(ticketId) && (isOwner(userId) || isSupervisor());
+        allow list: if isOwner(userId) || isSupervisor();
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) && isValidId(ticketId) &&
+                         isValidSupportTicket(incoming(), userId) &&
+                         incoming().keys().hasAll(['userId', 'ticketCode', 'type', 'title', 'clientName', 'contractNumber', 'fatCode', 'onuSerial', 'area', 'priority', 'status', 'technicianName', 'address', 'latitude', 'longitude', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'ticketCode', 'type', 'title', 'clientName', 'contractNumber', 'fatCode', 'onuSerial', 'area', 'priority', 'status', 'technicianName', 'address', 'latitude', 'longitude', 'notes', 'createdAt', 'updatedAt']);
+        allow update: if (isOwner(userId) || isSupervisor()) &&
+                         isValidId(userId) && isValidId(ticketId) &&
+                         isValidSupportTicket(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['ticketCode', 'type', 'title', 'clientName', 'contractNumber', 'fatCode', 'onuSerial', 'area', 'priority', 'status', 'technicianName', 'address', 'latitude', 'longitude', 'notes', 'updatedAt']);
+        allow delete: if (isOwner(userId) || isSupervisor()) && isValidId(userId) && isValidId(ticketId);
+      }
+
+      // --- BITÁCORA / NOTIFICACIONES ---
+      match /activity_logs/{logId} {
+        allow get: if isValidId(userId) && isValidId(logId) && (isOwner(userId) || isSupervisor());
+        allow list: if isOwner(userId) || isSupervisor();
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) && isValidId(logId) &&
+                         isValidActivityLog(incoming(), userId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'message', 'category', 'area', 'read', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'message', 'category', 'area', 'read', 'createdAt', 'updatedAt']);
+        allow update: if (isOwner(userId) || isSupervisor()) &&
+                         isValidId(userId) && isValidId(logId) &&
+                         isValidActivityLog(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
+        allow delete: if (isOwner(userId) || isSupervisor()) && isValidId(userId) && isValidId(logId);
+      }
+    }
+  }
+}

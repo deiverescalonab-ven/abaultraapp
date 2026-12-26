@@ -1,0 +1,142 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with RBAC role, avatar, and preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "avatarKey": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "SUPERVISOR", "TECNICO", "CONSULTA"] },
+        "assignedArea": { "type": "string", "enum": ["AREA_1", "AREA_2", "AREA_3", "AREA_4", "TODAS"] },
+        "biometricEnabled": { "type": "boolean" },
+        "notificationsEnabled": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "assignedArea", "biometricEnabled", "notificationsEnabled", "active", "createdAt", "updatedAt"]
+    },
+    "FiberCentral": {
+      "title": "FiberCentral",
+      "description": "Central de fibra óptica por área (1–4).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "code": { "type": "string" },
+        "name": { "type": "string" },
+        "area": { "type": "string", "enum": ["AREA_1", "AREA_2", "AREA_3", "AREA_4"] },
+        "address": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "capacityPorts": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVA", "EN_OBRA", "MANTENIMIENTO"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "code", "name", "area", "address", "latitude", "longitude", "capacityPorts", "status", "createdAt", "updatedAt"]
+    },
+    "FiberOnu": {
+      "title": "FiberOnu",
+      "description": "Optical Network Unit (ONU) vinculada a FAT y central.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "serialNumber": { "type": "string" },
+        "model": { "type": "string" },
+        "fatId": { "type": "string" },
+        "fatCode": { "type": "string" },
+        "centralId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "area": { "type": "string", "enum": ["AREA_1", "AREA_2", "AREA_3", "AREA_4"] },
+        "opticalPowerDbm": { "type": "number" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVA", "PENDIENTE", "SIN_SENAL", "RETIRADA"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "serialNumber", "model", "fatId", "fatCode", "centralId", "clientName", "area", "opticalPowerDbm", "latitude", "longitude", "status", "createdAt", "updatedAt"]
+    },
+    "FatTerminal": {
+      "title": "FatTerminal",
+      "description": "Fiber Access Terminal (FAT).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "nodeId": { "type": "string" },
+        "nodeCode": { "type": "string" },
+        "centralId": { "type": "string" },
+        "code": { "type": "string" },
+        "name": { "type": "string" },
+        "area": { "type": "string", "enum": ["AREA_1", "AREA_2", "AREA_3", "AREA_4"] },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "totalPorts": { "type": "integer" },
+        "usedPorts": { "type": "integer" },
+        "opticalPowerDbm": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVA", "PARCIAL", "SATURADA", "PENDIENTE"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "nodeId", "nodeCode", "centralId", "code", "name", "area", "latitude", "longitude", "totalPorts", "usedPorts", "opticalPowerDbm", "status", "createdAt", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Orden de soporte técnico: instalación o reparación.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ticketCode": { "type": "string" },
+        "type": { "type": "string", "enum": ["INSTALACION", "REPARACION"] },
+        "title": { "type": "string" },
+        "clientName": { "type": "string" },
+        "contractNumber": { "type": "string" },
+        "fatCode": { "type": "string" },
+        "onuSerial": { "type": "string" },
+        "area": { "type": "string", "enum": ["AREA_1", "AREA_2", "AREA_3", "AREA_4"] },
+        "priority": { "type": "string", "enum": ["ALTA", "MEDIA", "BAJA"] },
+        "status": { "type": "string", "enum": ["PENDIENTE", "EN_PROCESO", "COMPLETADA", "CANCELADA"] },
+        "technicianName": { "type": "string" },
+        "address": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "ticketCode", "type", "title", "clientName", "contractNumber", "fatCode", "onuSerial", "area", "priority", "status", "technicianName", "address", "latitude", "longitude", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Bitácora de actividades y notificaciones.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "category": { "type": "string", "enum": ["INSTALACION", "REPARACION", "NODO", "ONU", "FAT", "ALERTA", "REPORTE", "SISTEMA"] },
+        "area": { "type": "string", "enum": ["AREA_1", "AREA_2", "AREA_3", "AREA_4", "TODAS"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "category", "area", "read", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Perfiles de usuario y rol." },
+    "/users/{userId}/centrals/{centralId}": { "schema": { "$ref": "#/entities/FiberCentral" }, "description": "Centrales por área." },
+    "/users/{userId}/onus/{onuId}": { "schema": { "$ref": "#/entities/FiberOnu" }, "description": "ONUs registradas." },
+    "/users/{userId}/fats/{fatId}": { "schema": { "$ref": "#/entities/FatTerminal" }, "description": "Terminales FAT." },
+    "/users/{userId}/support_tickets/{ticketId}": { "schema": { "$ref": "#/entities/SupportTicket" }, "description": "Instalaciones y reparaciones." },
+    "/users/{userId}/activity_logs/{logId}": { "schema": { "$ref": "#/entities/ActivityLog" }, "description": "Bitácora de actividades." }
+  }
+}

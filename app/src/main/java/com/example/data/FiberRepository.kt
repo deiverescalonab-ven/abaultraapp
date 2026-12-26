@@ -1,0 +1,488 @@
+package com.example.data
+
+import android.content.Context
+import com.example.R
+import com.google.firebase.Firebase
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+
+private const val BOOTSTRAPPED_ADMIN_EMAIL = "deiver.escalonab@gmail.com"
+
+class FiberRepository(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth = Firebase.auth
+) {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private fun requireUserId(): String {
+        return auth.currentUser?.uid
+            ?: throw IllegalStateException("Debes iniciar sesión con Google antes de acceder a Firestore.")
+    }
+
+    private fun <T> observeUserSubcollection(
+        userId: String,
+        collectionName: String,
+        clazz: Class<T>
+    ): Flow<List<T>> = flow {
+        val path = "users/$userId/$collectionName"
+        emitAll(
+            db.collection("users").document(userId).collection(collectionName)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(clazz, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(ex, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeProfile(userId: String): Flow<UserProfile?> = flow {
+        val path = "users/$userId"
+        emitAll(
+            db.collection("users").document(userId)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(ex, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    // Supervisor/Admin-only list of all users (enforced by Firestore rules)
+    fun observeAllUsers(requestingUid: String): Flow<List<UserProfile>> = flow {
+        emitAll(
+            db.collection("users")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedBy { it.displayName.lowercase() }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser?.uid == requestingUid) {
+                        handleFirestoreError(ex, OperationType.LIST, "users")
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeCentrals(userId: String): Flow<List<FiberCentral>> =
+        observeUserSubcollection(userId, "centrals", FiberCentral::class.java)
+            .map { list -> list.sortedByDescending { it.createdAt ?: Timestamp(0, 0) } }
+
+    fun observeOnus(userId: String): Flow<List<FiberOnu>> =
+        observeUserSubcollection(userId, "onus", FiberOnu::class.java)
+            .map { list -> list.sortedByDescending { it.createdAt ?: Timestamp(0, 0) } }
+
+    fun observeNodes(userId: String): Flow<List<FiberNode>> =
+        observeUserSubcollection(userId, "nodes", FiberNode::class.java)
+            .map { list -> list.sortedByDescending { it.createdAt ?: Timestamp(0, 0) } }
+
+    fun observeFats(userId: String): Flow<List<FatTerminal>> =
+        observeUserSubcollection(userId, "fats", FatTerminal::class.java)
+            .map { list -> list.sortedByDescending { it.createdAt ?: Timestamp(0, 0) } }
+
+    fun observeClients(userId: String): Flow<List<FiberClient>> =
+        observeUserSubcollection(userId, "clients", FiberClient::class.java)
+            .map { list -> list.sortedByDescending { it.createdAt ?: Timestamp(0, 0) } }
+
+    fun observeSupportTickets(userId: String): Flow<List<SupportTicket>> =
+        observeUserSubcollection(userId, "support_tickets", SupportTicket::class.java)
+            .map { list -> list.sortedByDescending { it.createdAt ?: Timestamp(0, 0) } }
+
+    fun observeActivityLogs(userId: String): Flow<List<ActivityLog>> =
+        observeUserSubcollection(userId, "activity_logs", ActivityLog::class.java)
+            .map { list -> list.sortedByDescending { it.createdAt ?: Timestamp(0, 0) } }
+
+    suspend fun ensureUserProfile(): Result<Unit> {
+        val currentUser = auth.currentUser
+            ?: return Result.failure(IllegalStateException("Usuario no autenticado."))
+        val uid = currentUser.uid
+        val path = "users/$uid"
+        return try {
+            val docRef = db.collection("users").document(uid)
+            val snap = docRef.get().await()
+            val isBootstrappedAdmin = currentUser.isEmailVerified &&
+                currentUser.email?.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true) == true
+            if (!snap.exists()) {
+                val payload = mapOf(
+                    "uid" to uid,
+                    "displayName" to (currentUser.displayName?.take(100)?.ifBlank { "Técnico aba ultra" } ?: "Técnico aba ultra"),
+                    "email" to (currentUser.email?.take(150) ?: ""),
+                    "phone" to "",
+                    "photoUrl" to (currentUser.photoUrl?.toString()?.take(500) ?: ""),
+                    "avatarKey" to "default",
+                    "role" to if (isBootstrappedAdmin) UserRole.ADMIN.name else UserRole.TECNICO.name,
+                    "assignedArea" to if (isBootstrappedAdmin) "TODAS" else NetworkArea.AREA_1.name,
+                    "biometricEnabled" to false,
+                    "notificationsEnabled" to true,
+                    "active" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(payload).await()
+                logActivityInternal(
+                    uid = uid,
+                    title = "Bienvenido a aba ultra",
+                    message = "Tu cuenta está sincronizada en tiempo real con Firebase.",
+                    category = LogCategory.SISTEMA,
+                    area = "TODAS"
+                )
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateOwnProfile(
+        displayName: String,
+        phone: String,
+        avatarKey: String,
+        assignedArea: String,
+        biometricEnabled: Boolean,
+        notificationsEnabled: Boolean
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            require(displayName.trim().length in 1..100) { "El nombre es obligatorio (máx. 100 caracteres)." }
+            val docRef = db.collection("users").document(uid)
+            path = docRef.path
+            docRef.update(
+                mapOf(
+                    "displayName" to displayName.trim(),
+                    "phone" to phone.trim().take(30),
+                    "avatarKey" to avatarKey.take(40),
+                    "assignedArea" to assignedArea,
+                    "biometricEnabled" to biometricEnabled,
+                    "notificationsEnabled" to notificationsEnabled,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // Supervisor/Admin-only role & status update
+    suspend fun updateUserBySupervisor(
+        targetUid: String,
+        newRole: UserRole,
+        assignedArea: String,
+        active: Boolean
+    ): Result<Unit> {
+        val path = "users/$targetUid"
+        return try {
+            requireUserId()
+            require(targetUid.isNotBlank()) { "UID inválido." }
+            db.collection("users").document(targetUid).update(
+                mapOf(
+                    "role" to newRole.name,
+                    "assignedArea" to assignedArea,
+                    "active" to active,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveCentral(central: FiberCentral): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/centrals"
+        return try {
+            val uid = requireUserId()
+            require(central.code.trim().length in 2..40) { "El código debe tener entre 2 y 40 caracteres." }
+            require(central.name.trim().length in 2..100) { "El nombre debe tener entre 2 y 100 caracteres." }
+            require(central.capacityPorts in 1..100000) { "Capacidad inválida (1–100000)." }
+            val col = db.collection("users").document(uid).collection("centrals")
+            val isNew = central.id.isBlank()
+            val docRef = if (isNew) col.document() else col.document(central.id)
+            path = docRef.path
+            val fields = mapOf(
+                "code" to central.code.trim(),
+                "name" to central.name.trim(),
+                "area" to central.area,
+                "address" to central.address.trim().ifBlank { "Sin dirección registrada" }.take(240),
+                "latitude" to central.latitude.coerceIn(-90.0, 90.0),
+                "longitude" to central.longitude.coerceIn(-180.0, 180.0),
+                "capacityPorts" to central.capacityPorts,
+                "status" to central.status,
+                "notes" to central.notes.trim().take(500),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (isNew) {
+                docRef.set(fields + mapOf("userId" to uid, "createdAt" to FieldValue.serverTimestamp())).await()
+                logActivityInternal(uid, "Central registrada", "${central.code} · ${central.name} (${central.areaEnum.shortLabel})", LogCategory.NODO, central.area)
+            } else {
+                docRef.update(fields).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, if (central.id.isBlank()) OperationType.CREATE else OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveOnu(onu: FiberOnu): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/onus"
+        return try {
+            val uid = requireUserId()
+            require(onu.serialNumber.trim().length in 2..60) { "El serial de la ONU debe tener entre 2 y 60 caracteres." }
+            require(onu.clientName.trim().isNotBlank()) { "El nombre del abonado/cliente es obligatorio." }
+            val col = db.collection("users").document(uid).collection("onus")
+            val isNew = onu.id.isBlank()
+            val docRef = if (isNew) col.document() else col.document(onu.id)
+            path = docRef.path
+            val fields = mapOf(
+                "serialNumber" to onu.serialNumber.trim().uppercase(),
+                "model" to onu.model.trim().ifBlank { "ONU GPON" }.take(80),
+                "fatId" to onu.fatId.take(128),
+                "fatCode" to onu.fatCode.ifBlank { "SIN-FAT" }.take(40),
+                "centralId" to onu.centralId.take(128),
+                "clientName" to onu.clientName.trim().take(120),
+                "area" to onu.area,
+                "opticalPowerDbm" to onu.opticalPowerDbm.coerceIn(-60.0, 15.0),
+                "latitude" to onu.latitude.coerceIn(-90.0, 90.0),
+                "longitude" to onu.longitude.coerceIn(-180.0, 180.0),
+                "status" to onu.status,
+                "notes" to onu.notes.trim().take(500),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (isNew) {
+                docRef.set(fields + mapOf("userId" to uid, "createdAt" to FieldValue.serverTimestamp())).await()
+                logActivityInternal(uid, "ONU registrada", "${onu.serialNumber.uppercase()} · ${onu.clientName} (${onu.fatCode})", LogCategory.ONU, onu.area)
+            } else {
+                docRef.update(fields).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, if (onu.id.isBlank()) OperationType.CREATE else OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveFat(fat: FatTerminal): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/fats"
+        return try {
+            val uid = requireUserId()
+            require(fat.code.trim().length in 2..40) { "El código de la FAT debe tener entre 2 y 40 caracteres." }
+            require(fat.name.trim().length in 2..100) { "El nombre de la FAT debe tener entre 2 y 100 caracteres." }
+            require(fat.totalPorts in 1..128) { "Puertos totales debe estar entre 1 y 128." }
+            require(fat.usedPorts in 0..fat.totalPorts) { "Puertos usados no puede superar el total." }
+            val col = db.collection("users").document(uid).collection("fats")
+            val isNew = fat.id.isBlank()
+            val docRef = if (isNew) col.document() else col.document(fat.id)
+            path = docRef.path
+            val fields = mapOf(
+                "nodeId" to fat.nodeId.take(128),
+                "nodeCode" to fat.nodeCode.ifBlank { "SIN-NOD" }.take(40),
+                "centralId" to fat.centralId.take(128),
+                "code" to fat.code.trim(),
+                "name" to fat.name.trim(),
+                "area" to fat.area,
+                "latitude" to fat.latitude.coerceIn(-90.0, 90.0),
+                "longitude" to fat.longitude.coerceIn(-180.0, 180.0),
+                "totalPorts" to fat.totalPorts,
+                "usedPorts" to fat.usedPorts,
+                "opticalPowerDbm" to fat.opticalPowerDbm.coerceIn(-60.0, 15.0),
+                "status" to fat.status,
+                "notes" to fat.notes.trim().take(500),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (isNew) {
+                docRef.set(fields + mapOf("userId" to uid, "createdAt" to FieldValue.serverTimestamp())).await()
+                logActivityInternal(uid, "FAT registrada", "${fat.code} (${fat.usedPorts}/${fat.totalPorts} pts · ${fat.opticalPowerDbm} dBm)", LogCategory.FAT, fat.area)
+            } else {
+                docRef.update(fields).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, if (fat.id.isBlank()) OperationType.CREATE else OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveSupportTicket(ticket: SupportTicket): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/support_tickets"
+        return try {
+            val uid = requireUserId()
+            require(ticket.ticketCode.trim().length in 2..40) { "El código de orden debe tener entre 2 y 40 caracteres." }
+            require(ticket.title.trim().length in 2..120) { "El título debe tener entre 2 y 120 caracteres." }
+            require(ticket.clientName.trim().length in 2..120) { "El cliente es obligatorio." }
+            val col = db.collection("users").document(uid).collection("support_tickets")
+            val isNew = ticket.id.isBlank()
+            val docRef = if (isNew) col.document() else col.document(ticket.id)
+            path = docRef.path
+            val fields = mapOf(
+                "ticketCode" to ticket.ticketCode.trim().uppercase(),
+                "type" to ticket.type,
+                "title" to ticket.title.trim().take(120),
+                "clientName" to ticket.clientName.trim().take(120),
+                "contractNumber" to ticket.contractNumber.trim().take(60),
+                "fatCode" to ticket.fatCode.trim().take(40),
+                "onuSerial" to ticket.onuSerial.trim().uppercase().take(60),
+                "area" to ticket.area,
+                "priority" to ticket.priority,
+                "status" to ticket.status,
+                "technicianName" to ticket.technicianName.trim().ifBlank { auth.currentUser?.displayName ?: "Técnico" }.take(100),
+                "address" to ticket.address.trim().take(240),
+                "latitude" to ticket.latitude.coerceIn(-90.0, 90.0),
+                "longitude" to ticket.longitude.coerceIn(-180.0, 180.0),
+                "notes" to ticket.notes.trim().take(500),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (isNew) {
+                docRef.set(fields + mapOf("userId" to uid, "createdAt" to FieldValue.serverTimestamp())).await()
+                val cat = if (ticket.type == SupportType.INSTALACION.name) LogCategory.INSTALACION else LogCategory.REPARACION
+                logActivityInternal(
+                    uid,
+                    "${ticket.typeEnum.label} · ${ticket.ticketCode.uppercase()}",
+                    "${ticket.clientName} — ${ticket.title} (${ticket.statusEnum.label})",
+                    cat,
+                    ticket.area
+                )
+            } else {
+                docRef.update(fields).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, if (ticket.id.isBlank()) OperationType.CREATE else OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteDocument(collectionName: String, docId: String): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/$collectionName/$docId"
+        return try {
+            val uid = requireUserId()
+            require(docId.isNotBlank()) { "ID inválido." }
+            val docRef = db.collection("users").document(uid).collection(collectionName).document(docId)
+            path = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markLogRead(logId: String): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/activity_logs/$logId"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid).collection("activity_logs").document(logId)
+            path = docRef.path
+            docRef.update(mapOf("read" to true, "updatedAt" to FieldValue.serverTimestamp())).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun logActivity(
+        title: String,
+        message: String,
+        category: LogCategory,
+        area: String
+    ): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            logActivityInternal(uid, title, message, category, area)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "users/${auth.currentUser?.uid}/activity_logs")
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun logActivityInternal(
+        uid: String,
+        title: String,
+        message: String,
+        category: LogCategory,
+        area: String
+    ) {
+        val docRef = db.collection("users").document(uid).collection("activity_logs").document()
+        docRef.set(
+            mapOf(
+                "userId" to uid,
+                "title" to title.take(120),
+                "message" to message.take(500),
+                "category" to category.name,
+                "area" to area,
+                "read" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+}
