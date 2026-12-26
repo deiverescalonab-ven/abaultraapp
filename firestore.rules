@@ -141,11 +141,29 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidOdn(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.centralId is string && data.centralId.size() >= 1 && data.centralId.size() <= 128 &&
+             data.centralCode is string && data.centralCode.size() >= 1 && data.centralCode.size() <= 40 &&
+             data.code is string && data.code.size() >= 2 && data.code.size() <= 40 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             isValidArea(data.area) &&
+             data.splitterRatio is string && data.splitterRatio.size() >= 1 && data.splitterRatio.size() <= 20 &&
+             data.capacityFats is int && data.capacityFats >= 1 && data.capacityFats <= 1000 &&
+             data.status in ['ACTIVA', 'EN_OBRA', 'MANTENIMIENTO'] &&
+             isValidLatLng(data.latitude, data.longitude) &&
+             isOptionalString(data, 'notes', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     function isValidFat(data, userId) {
       return data.userId is string && data.userId == userId &&
              data.nodeId is string && data.nodeId.size() <= 128 &&
              data.nodeCode is string && data.nodeCode.size() >= 1 && data.nodeCode.size() <= 40 &&
              data.centralId is string && data.centralId.size() <= 128 &&
+             isOptionalString(data, 'odnId', 128) &&
+             isOptionalString(data, 'odnCode', 40) &&
              data.code is string && data.code.size() >= 2 && data.code.size() <= 40 &&
              data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
              isValidArea(data.area) &&
@@ -154,6 +172,18 @@ service cloud.firestore {
              data.usedPorts is int && data.usedPorts >= 0 && data.usedPorts <= data.totalPorts &&
              data.opticalPowerDbm is number && data.opticalPowerDbm >= -60.0 && data.opticalPowerDbm <= 15.0 &&
              data.status in ['ACTIVA', 'PARCIAL', 'SATURADA', 'PENDIENTE'] &&
+             isOptionalString(data, 'notes', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFatPort(data, userId, fatId) {
+      return data.userId is string && data.userId == userId &&
+             data.fatId is string && data.fatId == fatId &&
+             data.portNumber is int && data.portNumber >= 1 && data.portNumber <= 128 &&
+             data.status in ['LIBRE', 'OCUPADO', 'RESERVADO', 'DANADO'] &&
+             data.clientName is string && data.clientName.size() <= 120 &&
+             data.onuSerial is string && data.onuSerial.size() <= 60 &&
              isOptionalString(data, 'notes', 500) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -203,7 +233,7 @@ service cloud.firestore {
       return data.userId is string && data.userId == userId &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
              data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
-             data.category in ['INSTALACION', 'REPARACION', 'NODO', 'ONU', 'FAT', 'ALERTA', 'REPORTE', 'SISTEMA'] &&
+             data.category in ['INSTALACION', 'REPARACION', 'NODO', 'ODN', 'ONU', 'FAT', 'ALERTA', 'REPORTE', 'SISTEMA'] &&
              isValidAreaOrAll(data.area) &&
              data.read is bool &&
              isValidTimestamp(data.createdAt) &&
@@ -267,6 +297,24 @@ service cloud.firestore {
         allow delete: if (isOwner(userId) || isSupervisor()) && isValidId(userId) && isValidId(centralId);
       }
 
+      // --- ODNs (asociadas a una Central) ---
+      match /odns/{odnId} {
+        allow get: if isValidId(userId) && isValidId(odnId) && (isOwner(userId) || isSupervisor());
+        allow list: if isOwner(userId) || isSupervisor();
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) && isValidId(odnId) &&
+                         isValidOdn(incoming(), userId) &&
+                         incoming().keys().hasAll(['userId', 'centralId', 'centralCode', 'code', 'name', 'area', 'splitterRatio', 'capacityFats', 'status', 'latitude', 'longitude', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'centralId', 'centralCode', 'code', 'name', 'area', 'splitterRatio', 'capacityFats', 'status', 'latitude', 'longitude', 'notes', 'createdAt', 'updatedAt']);
+        allow update: if (isOwner(userId) || isSupervisor()) &&
+                         isValidId(userId) && isValidId(odnId) &&
+                         isValidOdn(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['centralId', 'centralCode', 'code', 'name', 'area', 'splitterRatio', 'capacityFats', 'status', 'latitude', 'longitude', 'notes', 'updatedAt']);
+        allow delete: if (isOwner(userId) || isSupervisor()) && isValidId(userId) && isValidId(odnId);
+      }
+
       // --- NODOS ---
       match /nodes/{nodeId} {
         allow get: if isValidId(userId) && isValidId(nodeId) && (isOwner(userId) || isSupervisor());
@@ -311,14 +359,33 @@ service cloud.firestore {
                          isValidId(userId) && isValidId(fatId) &&
                          isValidFat(incoming(), userId) &&
                          incoming().keys().hasAll(['userId', 'nodeId', 'nodeCode', 'centralId', 'code', 'name', 'area', 'latitude', 'longitude', 'totalPorts', 'usedPorts', 'opticalPowerDbm', 'status', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'nodeId', 'nodeCode', 'centralId', 'code', 'name', 'area', 'latitude', 'longitude', 'totalPorts', 'usedPorts', 'opticalPowerDbm', 'status', 'notes', 'createdAt', 'updatedAt']);
+                         incoming().keys().hasOnly(['userId', 'nodeId', 'nodeCode', 'centralId', 'odnId', 'odnCode', 'code', 'name', 'area', 'latitude', 'longitude', 'totalPorts', 'usedPorts', 'opticalPowerDbm', 'status', 'notes', 'createdAt', 'updatedAt']);
         allow update: if (isOwner(userId) || isSupervisor()) &&
                          isValidId(userId) && isValidId(fatId) &&
                          isValidFat(incoming(), userId) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['nodeId', 'nodeCode', 'centralId', 'code', 'name', 'area', 'latitude', 'longitude', 'totalPorts', 'usedPorts', 'opticalPowerDbm', 'status', 'notes', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['nodeId', 'nodeCode', 'centralId', 'odnId', 'odnCode', 'code', 'name', 'area', 'latitude', 'longitude', 'totalPorts', 'usedPorts', 'opticalPowerDbm', 'status', 'notes', 'updatedAt']);
         allow delete: if (isOwner(userId) || isSupervisor()) && isValidId(userId) && isValidId(fatId);
+
+        // --- PUERTOS INDIVIDUALES DE LA FAT ---
+        match /ports/{portId} {
+          allow get: if isValidId(userId) && isValidId(fatId) && isValidId(portId) && (isOwner(userId) || isSupervisor());
+          allow list: if (isOwner(userId) || isSupervisor()) && isValidId(userId) && isValidId(fatId);
+          allow create: if isOwner(userId) &&
+                           isValidId(userId) && isValidId(fatId) && isValidId(portId) &&
+                           isValidFatPort(incoming(), userId, fatId) &&
+                           incoming().keys().hasAll(['userId', 'fatId', 'portNumber', 'status', 'clientName', 'onuSerial', 'createdAt', 'updatedAt']) &&
+                           incoming().keys().hasOnly(['userId', 'fatId', 'portNumber', 'status', 'clientName', 'onuSerial', 'notes', 'createdAt', 'updatedAt']);
+          allow update: if (isOwner(userId) || isSupervisor()) &&
+                           isValidId(userId) && isValidId(fatId) && isValidId(portId) &&
+                           isValidFatPort(incoming(), userId, fatId) &&
+                           incoming().userId == existing().userId &&
+                           incoming().fatId == existing().fatId &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'clientName', 'onuSerial', 'notes', 'updatedAt']);
+          allow delete: if (isOwner(userId) || isSupervisor()) && isValidId(userId) && isValidId(fatId) && isValidId(portId);
+        }
       }
 
       // --- CLIENTES ---

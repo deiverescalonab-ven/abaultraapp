@@ -10,7 +10,7 @@ import androidx.core.content.FileProvider
 import com.example.data.ActivityLog
 import com.example.data.FatTerminal
 import com.example.data.FiberCentral
-import com.example.data.FiberOnu
+import com.example.data.FiberOdn
 import com.example.data.NetworkArea
 import com.example.data.SupportTicket
 import com.example.data.SupportType
@@ -48,7 +48,7 @@ object ExportHelper {
     fun generateFullCsvExcel(
         context: Context,
         centrals: List<FiberCentral>,
-        onus: List<FiberOnu>,
+        odns: List<FiberOdn>,
         fats: List<FatTerminal>,
         tickets: List<SupportTicket>,
         logs: List<ActivityLog>
@@ -63,11 +63,11 @@ object ExportHelper {
         centrals.forEach { c ->
             sb.appendLine(listOf(dayKey(c.createdAt), "CENTRAL", c.areaEnum.shortLabel, c.code, c.name, "-", c.statusEnum.label, "${c.capacityPorts} pts", "${c.latitude},${c.longitude}", c.address, c.notes).joinToString(",") { esc(it) })
         }
-        onus.forEach { o ->
-            sb.appendLine(listOf(dayKey(o.createdAt), "ONU", o.areaEnum.shortLabel, o.serialNumber, o.clientName, o.fatCode, o.statusEnum.label, o.model, "${o.opticalPowerDbm} dBm", "${o.latitude},${o.longitude}", o.notes).joinToString(",") { esc(it) })
+        odns.forEach { o ->
+            sb.appendLine(listOf(dayKey(o.createdAt), "ODN", o.areaEnum.shortLabel, o.code, o.name, o.centralCode, o.statusEnum.label, "${o.capacityFats} FATs", o.splitterRatio, "${o.latitude},${o.longitude}", o.notes).joinToString(",") { esc(it) })
         }
         fats.forEach { f ->
-            sb.appendLine(listOf(dayKey(f.createdAt), "FAT", f.areaEnum.shortLabel, f.code, f.name, f.nodeCode, f.statusEnum.label, "${f.usedPorts}/${f.totalPorts} pts", "${f.opticalPowerDbm} dBm", "${f.latitude},${f.longitude}", f.notes).joinToString(",") { esc(it) })
+            sb.appendLine(listOf(dayKey(f.createdAt), "FAT", f.areaEnum.shortLabel, f.code, f.name, f.odnCode.ifBlank { f.nodeCode }, f.statusEnum.label, "${f.usedPorts}/${f.totalPorts} pts", "${f.opticalPowerDbm} dBm", "${f.latitude},${f.longitude}", f.notes).joinToString(",") { esc(it) })
         }
         tickets.forEach { t ->
             sb.appendLine(listOf(dayKey(t.createdAt), t.typeEnum.label.uppercase(), t.areaEnum.shortLabel, t.ticketCode, t.title, t.fatCode, t.statusEnum.label, "${t.clientName} (${t.contractNumber})", t.priorityEnum.label, t.technicianName, t.notes).joinToString(",") { esc(it) })
@@ -85,7 +85,7 @@ object ExportHelper {
         periodTitle: String,
         ownerName: String,
         centrals: List<FiberCentral>,
-        onus: List<FiberOnu>,
+        odns: List<FiberOdn>,
         fats: List<FatTerminal>,
         tickets: List<SupportTicket>,
         logs: List<ActivityLog>
@@ -157,7 +157,7 @@ object ExportHelper {
         canvas.drawRoundRect(32f, y, (pageWidth - 32).toFloat(), y + 58f, 10f, 10f, bgPaint)
         val kpis = listOf(
             "Centrales" to centrals.size.toString(),
-            "ONUs / FATs" to "${onus.size} / ${fats.size}",
+            "ODNs / FATs" to "${odns.size} / ${fats.size}",
             "Instalaciones" to installs.size.toString(),
             "Reparaciones" to repairs.size.toString()
         )
@@ -174,10 +174,10 @@ object ExportHelper {
         NetworkArea.entries.forEach { area ->
             ensureSpace(20f)
             val c = centrals.count { it.area == area.name }
-            val o = onus.count { it.area == area.name }
+            val o = odns.count { it.area == area.name }
             val f = fats.count { it.area == area.name }
             val t = tickets.count { it.area == area.name }
-            canvas.drawText("${area.label}: $c centrales · $o ONUs · $f FATs · $t órdenes soporte", 36f, y, bodyPaint)
+            canvas.drawText("${area.label}: $c centrales · $o ODNs · $f FATs · $t órdenes soporte", 36f, y, bodyPaint)
             y += 14f
         }
         y += 12f
@@ -200,8 +200,8 @@ object ExportHelper {
         }
 
         drawSection("Centrales", centrals.map { "${it.code} | ${it.name} | ${it.areaEnum.shortLabel} | ${it.capacityPorts} pts | ${it.statusEnum.label}" })
-        drawSection("ONUs", onus.map { "${it.serialNumber} | ${it.clientName} | ${it.fatCode} | ${it.opticalPowerDbm} dBm | ${it.statusEnum.label}" })
-        drawSection("Terminales FAT", fats.map { "${it.code} | ${it.name} | ${it.usedPorts}/${it.totalPorts} pts | ${it.opticalPowerDbm} dBm | ${it.statusEnum.label}" })
+        drawSection("ODNs", odns.map { "${it.code} | ${it.name} | Cen: ${it.centralCode} | ${it.splitterRatio} | ${it.statusEnum.label}" })
+        drawSection("Terminales FAT", fats.map { "${it.code} | ${it.name} | ${it.freePorts} libres / ${it.totalPorts} pts | ${it.opticalPowerDbm} dBm | ${it.statusEnum.label}" })
         drawSection("Soporte · Instalaciones", installs.map { "${it.ticketCode} | ${it.clientName} | ${it.fatCode} | ${it.statusEnum.label} | ${it.technicianName}" })
         drawSection("Soporte · Reparaciones", repairs.map { "${it.ticketCode} | ${it.clientName} | ${it.title} | ${it.statusEnum.label}" })
         drawSection("Bitácora de Actividades", logs.map { "${dayKey(it.createdAt)} | ${it.title} — ${it.message}" })

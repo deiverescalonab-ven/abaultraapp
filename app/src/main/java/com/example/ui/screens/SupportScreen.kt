@@ -44,7 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.FatTerminal
-import com.example.data.FiberOnu
 import com.example.data.NetworkArea
 import com.example.data.SupportTicket
 import com.example.data.SupportType
@@ -65,7 +64,6 @@ fun SupportScreen(
     technicianDefaultName: String,
     tickets: List<SupportTicket>,
     fats: List<FatTerminal>,
-    onus: List<FiberOnu>,
     onSaveTicket: (SupportTicket, () -> Unit) -> Unit,
     onDeleteItem: (collection: String, id: String, label: String) -> Unit,
     onInfoMessage: (String) -> Unit
@@ -152,7 +150,6 @@ fun SupportScreen(
                             extraBadgeColor = prioColor,
                             detailLine = buildString {
                                 if (t.fatCode.isNotBlank()) append("FAT: ${t.fatCode} · ")
-                                if (t.onuSerial.isNotBlank()) append("ONU: ${t.onuSerial} · ")
                                 append("Téc: ${t.technicianName.ifBlank { "Sin asignar" }}")
                             },
                             gpsLine = if (t.latitude != 0.0 || t.longitude != 0.0) {
@@ -179,8 +176,7 @@ fun SupportScreen(
                     title = if (activeType == SupportType.INSTALACION) "Nueva instalación FTTH" else "Reparación de fibra",
                     area = defaultArea,
                     technicianName = technicianDefaultName,
-                    fatCode = fats.firstOrNull()?.code ?: "",
-                    onuSerial = onus.firstOrNull()?.serialNumber ?: ""
+                    fatCode = fats.firstOrNull()?.code ?: ""
                 )
             },
             containerColor = AbaMagenta,
@@ -239,7 +235,6 @@ private fun SupportTicketDialog(
     var clientName by remember { mutableStateOf(initial.clientName) }
     var contract by remember { mutableStateOf(initial.contractNumber) }
     var fatCode by remember { mutableStateOf(initial.fatCode) }
-    var onuSerial by remember { mutableStateOf(initial.onuSerial) }
     var area by remember { mutableStateOf(initial.area) }
     var priority by remember { mutableStateOf(initial.priority) }
     var status by remember { mutableStateOf(initial.status) }
@@ -284,7 +279,6 @@ private fun SupportTicketDialog(
                         }
                     }
                 }
-                OutlinedTextField(value = onuSerial, onValueChange = { onuSerial = it }, label = { Text("Serial ONU (opcional)") }, singleLine = true)
                 Text("Área", style = MaterialTheme.typography.labelMedium)
                 AreaPickerRow(area) { area = it }
                 Text("Prioridad", style = MaterialTheme.typography.labelMedium)
@@ -325,7 +319,6 @@ private fun SupportTicketDialog(
                             clientName = clientName.trim(),
                             contractNumber = contract.trim(),
                             fatCode = fatCode.trim(),
-                            onuSerial = onuSerial.trim().uppercase(),
                             area = area,
                             priority = priority,
                             status = status,

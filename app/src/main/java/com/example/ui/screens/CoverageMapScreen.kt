@@ -46,7 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.FatTerminal
 import com.example.data.FiberCentral
-import com.example.data.FiberOnu
+import com.example.data.FiberOdn
 import com.example.data.NetworkArea
 import com.example.data.SupportTicket
 import com.example.ui.theme.AbaCobalt
@@ -68,7 +68,7 @@ private data class MapPoint(
 @Composable
 fun CoverageMapScreen(
     centrals: List<FiberCentral>,
-    onus: List<FiberOnu>,
+    odns: List<FiberOdn>,
     fats: List<FatTerminal>,
     tickets: List<SupportTicket>,
     selectedArea: NetworkArea?,
@@ -79,15 +79,15 @@ fun CoverageMapScreen(
     var panOffset by remember { mutableStateOf(Offset.Zero) }
 
     val fCentrals = centrals.filter { (selectedArea == null || it.area == selectedArea.name) && (it.latitude != 0.0 || it.longitude != 0.0) }
-    val fOnus = onus.filter { (selectedArea == null || it.area == selectedArea.name) && (it.latitude != 0.0 || it.longitude != 0.0) }
+    val fOdns = odns.filter { (selectedArea == null || it.area == selectedArea.name) && (it.latitude != 0.0 || it.longitude != 0.0) }
     val fFats = fats.filter { (selectedArea == null || it.area == selectedArea.name) && (it.latitude != 0.0 || it.longitude != 0.0) }
     val fTickets = tickets.filter { (selectedArea == null || it.area == selectedArea.name) && (it.latitude != 0.0 || it.longitude != 0.0) }
 
-    val allPoints = remember(fCentrals, fOnus, fFats, fTickets) {
+    val allPoints = remember(fCentrals, fOdns, fFats, fTickets) {
         buildList {
             fCentrals.forEach { add(MapPoint(it.id, "CENTRAL", it.latitude, it.longitude, it.area)) }
+            fOdns.forEach { add(MapPoint(it.id, "ODN", it.latitude, it.longitude, it.area)) }
             fFats.forEach { add(MapPoint(it.id, "FAT", it.latitude, it.longitude, it.area)) }
-            fOnus.forEach { add(MapPoint(it.id, "ONU", it.latitude, it.longitude, it.area)) }
             fTickets.forEach { add(MapPoint(it.id, "SOPORTE", it.latitude, it.longitude, it.area)) }
         }
     }
@@ -130,7 +130,7 @@ fun CoverageMapScreen(
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        "Registra centrales, ONUs, FATs o soporte con coordenadas GPS reales para visualizar las rutas de fibra óptica y la cobertura de las 4 áreas.",
+                        "Registra centrales, ODNs, FATs o soporte con coordenadas GPS reales para visualizar las rutas de fibra óptica y la cobertura de las 4 áreas.",
                         style = MaterialTheme.typography.bodyMedium.copy(color = AbaTextSecondary),
                         textAlign = TextAlign.Center
                     )
@@ -194,38 +194,45 @@ fun CoverageMapScreen(
                         }
 
                         val centralPos = fCentrals.associate { it.id to project(it.latitude, it.longitude) }
+                        val odnPos = fOdns.associate { it.id to project(it.latitude, it.longitude) }
                         val fatPos = fFats.associate { it.id to project(it.latitude, it.longitude) }
 
                         val dashEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
-                        // Fiber trunk: Central -> FAT
+                        // Fiber trunk: Central -> ODN
+                        fOdns.forEach { o ->
+                            val start = centralPos[o.centralId]
+                            val end = odnPos[o.id]
+                            if (start != null && end != null) {
+                                drawLine(
+                                    color = AbaCyanGlow.copy(alpha = 0.7f),
+                                    start = start,
+                                    end = end,
+                                    strokeWidth = 3.2f,
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
+
+                        // Distribution: ODN -> FAT (fallback Central -> FAT)
                         fFats.forEach { f ->
-                            val start = centralPos[f.centralId]
+                            val start = odnPos[f.odnId] ?: centralPos[f.centralId]
                             val end = fatPos[f.id]
                             if (start != null && end != null) {
                                 drawLine(
-                                    color = AbaCyanGlow.copy(alpha = 0.6f),
+                                    color = Color.White.copy(alpha = 0.55f),
                                     start = start,
                                     end = end,
-                                    strokeWidth = 3f,
-                                    cap = StrokeCap.Round,
+                                    strokeWidth = 2.2f,
                                     pathEffect = dashEffect
                                 )
                             }
                         }
 
-                        // Drop: FAT -> ONU
-                        fOnus.forEach { o ->
-                            val start = fatPos[o.fatId]
-                            val end = project(o.latitude, o.longitude)
-                            if (start != null) {
-                                drawLine(
-                                    color = AbaMagenta.copy(alpha = 0.45f),
-                                    start = start,
-                                    end = end,
-                                    strokeWidth = 1.6f
-                                )
-                            }
-                            drawCircle(color = AbaMagenta, radius = 6.5f, center = end)
+                        // ODN nodes
+                        fOdns.forEach { o ->
+                            val p = odnPos[o.id] ?: return@forEach
+                            drawCircle(color = AbaMagenta.copy(alpha = 0.28f), radius = 22f, center = p)
+                            drawCircle(color = AbaMagenta, radius = 10f, center = p)
                         }
 
                         // Support tickets
@@ -279,8 +286,8 @@ fun CoverageMapScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             LegendDot(AbaCobalt, "Central (${fCentrals.size})")
+                            LegendDot(AbaMagenta, "ODN (${fOdns.size})")
                             LegendDot(Color.White, "FAT (${fFats.size})")
-                            LegendDot(AbaMagenta, "ONU (${fOnus.size})")
                             LegendDot(AbaWarning, "Sop. (${fTickets.size})")
                         }
                     }

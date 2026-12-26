@@ -238,3 +238,86 @@ test("Bootstrapped verified admin can create ADMIN profile", async () => {
     })
   );
 });
+
+test("ODNs and FAT ports initialize as LIBRE and validate transitions cleanly", async () => {
+  const techDb = testEnv.authenticatedContext(TECH_UID).firestore();
+  const ts = nowPast();
+
+  await assertSucceeds(
+    techDb.collection("users").doc(TECH_UID).collection("odns").doc("odn_1").set({
+      userId: TECH_UID,
+      centralId: "cen_1",
+      centralCode: "CEN-01",
+      code: "ODN-01",
+      name: "ODN Sector Norte",
+      area: "AREA_1",
+      splitterRatio: "1:16",
+      capacityFats: 16,
+      status: "ACTIVA",
+      latitude: 10.491,
+      longitude: -66.854,
+      notes: "Troncal principal",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    techDb.collection("users").doc(TECH_UID).collection("fats").doc("fat_odn_1").set({
+      userId: TECH_UID,
+      nodeId: "",
+      nodeCode: "CEN-01",
+      centralId: "cen_1",
+      odnId: "odn_1",
+      odnCode: "ODN-01",
+      code: "FAT-01-A",
+      name: "Poste 14 Av. Norte",
+      area: "AREA_1",
+      latitude: 10.492,
+      longitude: -66.855,
+      totalPorts: 8,
+      usedPorts: 0,
+      opticalPowerDbm: -18.5,
+      status: "ACTIVA",
+      notes: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  const portRef = techDb
+    .collection("users").doc(TECH_UID)
+    .collection("fats").doc("fat_odn_1")
+    .collection("ports").doc("p_1");
+
+  await assertSucceeds(
+    portRef.set({
+      userId: TECH_UID,
+      fatId: "fat_odn_1",
+      portNumber: 1,
+      status: "LIBRE",
+      clientName: "",
+      onuSerial: "",
+      notes: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    portRef.update({
+      status: "OCUPADO",
+      clientName: "Ana Torres",
+      onuSerial: "HWTC00112233",
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  await assertFails(
+    portRef.update({
+      status: "INVALIDO",
+      updatedAt: new Date(Date.now() - 50),
+    })
+  );
+});
+

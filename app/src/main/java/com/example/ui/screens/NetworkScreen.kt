@@ -4,6 +4,7 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,9 +26,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Router
@@ -68,12 +72,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.CentralStatus
+import com.example.data.FatPort
 import com.example.data.FatStatus
 import com.example.data.FatTerminal
 import com.example.data.FiberCentral
-import com.example.data.FiberOnu
+import com.example.data.FiberOdn
 import com.example.data.NetworkArea
-import com.example.data.OnuStatus
+import com.example.data.UiState
 import com.example.ui.theme.AbaCobalt
 import com.example.ui.theme.AbaDanger
 import com.example.ui.theme.AbaIceBg
@@ -94,25 +99,54 @@ fun NetworkScreen(
     onTabChange: (Int) -> Unit,
     selectedArea: NetworkArea?,
     onSelectArea: (NetworkArea?) -> Unit,
+    selectedCentralId: String?,
+    onSelectCentral: (String?) -> Unit,
+    selectedOdnId: String?,
+    onSelectOdn: (String?) -> Unit,
     centrals: List<FiberCentral>,
-    onus: List<FiberOnu>,
+    odns: List<FiberOdn>,
     fats: List<FatTerminal>,
+    activeFatPortsState: UiState<List<FatPort>>,
+    onObserveFatPorts: (String?) -> Unit,
     onSaveCentral: (FiberCentral, () -> Unit) -> Unit,
-    onSaveOnu: (FiberOnu, () -> Unit) -> Unit,
+    onSaveOdn: (FiberOdn, () -> Unit) -> Unit,
     onSaveFat: (FatTerminal, () -> Unit) -> Unit,
+    onUpdateFatPort: (FatTerminal, FatPort, () -> Unit) -> Unit,
     onDeleteItem: (collection: String, id: String, label: String) -> Unit,
     onInfoMessage: (String) -> Unit
 ) {
-    val tabs = listOf("Centrales", "ONUs", "FATs")
+    val tabs = listOf("Centrales", "ODNs", "FATs")
     val safeTab = selectedTab.coerceIn(0, 2)
+
     var showCentralDialog by remember { mutableStateOf<FiberCentral?>(null) }
-    var showOnuDialog by remember { mutableStateOf<FiberOnu?>(null) }
+    var showOdnDialog by remember { mutableStateOf<FiberOdn?>(null) }
     var showFatDialog by remember { mutableStateOf<FatTerminal?>(null) }
+    var managingPortsFat by remember { mutableStateOf<FatTerminal?>(null) }
     var deleteConfirm by remember { mutableStateOf<Triple<String, String, String>?>(null) }
 
+    val selectedCentral = remember(selectedCentralId, centrals) {
+        centrals.firstOrNull { it.id == selectedCentralId }
+    }
+    val selectedOdn = remember(selectedOdnId, odns) {
+        odns.firstOrNull { it.id == selectedOdnId }
+    }
+
     val filteredCentrals = centrals.filter { selectedArea == null || it.area == selectedArea.name }
-    val filteredOnus = onus.filter { selectedArea == null || it.area == selectedArea.name }
-    val filteredFats = fats.filter { selectedArea == null || it.area == selectedArea.name }
+    val odnsPool = if (selectedCentral != null) {
+        odns.filter { it.centralId == selectedCentral.id }
+    } else {
+        odns.filter { selectedArea == null || it.area == selectedArea.name }
+    }
+    val fatsPool = when {
+        selectedOdn != null -> fats.filter { it.odnId == selectedOdn.id }
+        selectedCentral != null -> fats.filter { it.centralId == selectedCentral.id }
+        else -> fats.filter { selectedArea == null || it.area == selectedArea.name }
+    }
+
+    // Keep open FAT synced with latest counts
+    val activeFatForSheet = managingPortsFat?.let { open ->
+        fats.firstOrNull { it.id == open.id } ?: open
+    }
 
     Box(
         modifier = Modifier
@@ -142,11 +176,114 @@ fun NetworkScreen(
                 }
             }
 
-            AreaFilterStrip(
-                selectedArea = selectedArea,
-                onSelect = onSelectArea,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-            )
+            // Hierarchy selector strip depending on active tab
+            when (safeTab) {
+                0 -> AreaFilterStrip(
+                    selectedArea = selectedArea,
+                    onSelect = onSelectArea,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+
+                1 -> Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (selectedCentral != null) {
+                            "Central seleccionada: ${selectedCentral.code} · ${selectedCentral.areaEnum.shortLabel}"
+                        } else {
+                            "Selecciona una Central para ver o crear sus ODNs"
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = AbaNavy,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                    if (centrals.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = selectedCentral == null,
+                                onClick = { onSelectCentral(null) },
+                                label = { Text("Todas (${odns.size})") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = AbaCobalt,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                            centrals.forEach { c ->
+                                val count = odns.count { it.centralId == c.id }
+                                FilterChip(
+                                    selected = selectedCentral?.id == c.id,
+                                    onClick = { onSelectCentral(c.id) },
+                                    label = { Text("${c.code} ($count)") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = areaColor(c.area),
+                                        selectedLabelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                2 -> Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val odnOptions = if (selectedCentral != null) {
+                        odns.filter { it.centralId == selectedCentral.id }
+                    } else odns
+
+                    Text(
+                        text = buildString {
+                            append(selectedCentral?.let { "${it.code} → " } ?: "Todas las Centrales → ")
+                            append(selectedOdn?.let { "${it.code}" } ?: "Todas las ODNs")
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = AbaNavy,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                    if (odnOptions.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = selectedOdn == null,
+                                onClick = { onSelectOdn(null) },
+                                label = { Text("Todas") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = AbaCobalt,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                            odnOptions.forEach { o ->
+                                val fCount = fats.count { it.odnId == o.id }
+                                FilterChip(
+                                    selected = selectedOdn?.id == o.id,
+                                    onClick = {
+                                        onSelectCentral(o.centralId)
+                                        onSelectOdn(o.id)
+                                    },
+                                    label = { Text("${o.code} ($fCount)") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = AbaMagenta,
+                                        selectedLabelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
@@ -159,12 +296,14 @@ fun NetworkScreen(
                             item {
                                 EmptyStateCard(
                                     title = "Sin centrales registradas",
-                                    message = "Toca el botón + para registrar tu primera central por área (1–4) y coordenadas GPS."
+                                    message = "Toca el botón + para registrar tu primera Central y asignarla a una de las 4 áreas."
                                 )
                             }
                         } else {
                             items(filteredCentrals, key = { it.id }) { c ->
                                 val active = c.status == CentralStatus.ACTIVA.name
+                                val odnCount = odns.count { it.centralId == c.id }
+                                val fatCount = fats.count { it.centralId == c.id }
                                 NetworkItemCard(
                                     code = c.code,
                                     title = c.name,
@@ -172,8 +311,13 @@ fun NetworkScreen(
                                     statusLabel = c.statusEnum.label,
                                     statusColor = if (active) AbaSuccess else AbaWarning,
                                     statusBg = if (active) AbaSuccessContainer else AbaWarningContainer,
-                                    detailLine = "${c.capacityPorts} puertos · ${c.address}",
+                                    detailLine = "${c.capacityPorts} pts · $odnCount ODNs · $fatCount FATs · ${c.address}",
                                     gpsLine = String.format(Locale.US, "%.5f, %.5f", c.latitude, c.longitude),
+                                    actionLabel = "Gestionar ODNs ($odnCount)",
+                                    onActionClick = {
+                                        onSelectCentral(c.id)
+                                        onTabChange(1)
+                                    },
                                     onEdit = { showCentralDialog = c },
                                     onDelete = { deleteConfirm = Triple("centrals", c.id, c.code) }
                                 )
@@ -182,47 +326,60 @@ fun NetworkScreen(
                     }
 
                     1 -> {
-                        if (filteredOnus.isEmpty()) {
+                        if (odnsPool.isEmpty()) {
                             item {
                                 EmptyStateCard(
-                                    title = "Sin ONUs registradas",
-                                    message = "Registra los equipos ONU instalados con su serial, potencia óptica (dBm) y FAT vinculada."
+                                    title = "Sin ODNs en esta selección",
+                                    message = if (centrals.isEmpty()) {
+                                        "Primero registra una Central en la pestaña Centrales."
+                                    } else {
+                                        "Toca el botón + para crear una ODN asociada a la Central seleccionada."
+                                    },
+                                    icon = Icons.Rounded.AccountTree
                                 )
                             }
                         } else {
-                            items(filteredOnus, key = { it.id }) { o ->
-                                val onuColor = when (o.statusEnum) {
-                                    OnuStatus.ACTIVA -> AbaSuccess
-                                    OnuStatus.PENDIENTE -> AbaWarning
-                                    OnuStatus.SIN_SENAL -> AbaDanger
-                                    OnuStatus.RETIRADA -> AbaTextSecondary
-                                }
+                            items(odnsPool, key = { it.id }) { o ->
+                                val active = o.status == CentralStatus.ACTIVA.name
+                                val fatCount = fats.count { it.odnId == o.id }
                                 NetworkItemCard(
-                                    code = o.serialNumber,
-                                    title = o.clientName.ifBlank { "ONU sin cliente" },
+                                    code = o.code,
+                                    title = o.name,
                                     area = o.areaEnum,
                                     statusLabel = o.statusEnum.label,
-                                    statusColor = onuColor,
-                                    statusBg = onuColor.copy(alpha = 0.14f),
-                                    detailLine = "Modelo: ${o.model.ifBlank { "Estándar" }} · FAT: ${o.fatCode.ifBlank { "—" }} · ${o.opticalPowerDbm} dBm",
+                                    statusColor = if (active) AbaSuccess else AbaWarning,
+                                    statusBg = if (active) AbaSuccessContainer else AbaWarningContainer,
+                                    extraBadge = o.splitterRatio,
+                                    extraBadgeColor = AbaCobalt,
+                                    detailLine = "Central: ${o.centralCode} · $fatCount / ${o.capacityFats} FATs",
                                     gpsLine = String.format(Locale.US, "%.5f, %.5f", o.latitude, o.longitude),
-                                    onEdit = { showOnuDialog = o },
-                                    onDelete = { deleteConfirm = Triple("onus", o.id, o.serialNumber) }
+                                    actionLabel = "Gestionar FATs ($fatCount)",
+                                    onActionClick = {
+                                        onSelectCentral(o.centralId)
+                                        onSelectOdn(o.id)
+                                        onTabChange(2)
+                                    },
+                                    onEdit = { showOdnDialog = o },
+                                    onDelete = { deleteConfirm = Triple("odns", o.id, o.code) }
                                 )
                             }
                         }
                     }
 
                     2 -> {
-                        if (filteredFats.isEmpty()) {
+                        if (fatsPool.isEmpty()) {
                             item {
                                 EmptyStateCard(
                                     title = "Sin terminales FAT",
-                                    message = "Agrega cajas FAT con capacidad de puertos, potencia óptica (dBm) y GPS."
+                                    message = if (odns.isEmpty()) {
+                                        "Crea primero una ODN dentro de una Central para vincular tus FATs."
+                                    } else {
+                                        "Toca + para registrar una FAT. Todos sus puertos se crearán en estado LIBRE."
+                                    }
                                 )
                             }
                         } else {
-                            items(filteredFats, key = { it.id }) { f ->
+                            items(fatsPool, key = { it.id }) { f ->
                                 val powerOk = f.opticalPowerDbm >= -24.0
                                 val fatColor = when (f.statusEnum) {
                                     FatStatus.ACTIVA -> AbaSuccess
@@ -230,6 +387,7 @@ fun NetworkScreen(
                                     FatStatus.SATURADA -> AbaDanger
                                     FatStatus.PENDIENTE -> AbaWarning
                                 }
+                                val parentOdn = if (f.odnCode.isNotBlank()) "ODN: ${f.odnCode}" else "Sin ODN"
                                 NetworkItemCard(
                                     code = f.code,
                                     title = f.name,
@@ -237,10 +395,18 @@ fun NetworkScreen(
                                     statusLabel = f.statusEnum.label,
                                     statusColor = fatColor,
                                     statusBg = fatColor.copy(alpha = 0.14f),
-                                    detailLine = "Puertos: ${f.usedPorts}/${f.totalPorts} · ${f.opticalPowerDbm} dBm",
+                                    extraBadge = "${f.freePorts} libres",
+                                    extraBadgeColor = if (f.freePorts > 0) AbaSuccess else AbaDanger,
+                                    detailLine = "$parentOdn · ${f.usedPorts}/${f.totalPorts} ocup. · ${f.opticalPowerDbm} dBm",
                                     gpsLine = String.format(Locale.US, "%.5f, %.5f", f.latitude, f.longitude),
                                     progress = f.occupancyRatio,
                                     progressColor = if (powerOk) fatColor else AbaDanger,
+                                    actionLabel = "Ver puertos (${f.freePorts} LIBRE)",
+                                    actionIcon = Icons.Rounded.GridView,
+                                    onActionClick = {
+                                        managingPortsFat = f
+                                        onObserveFatPorts(f.id)
+                                    },
                                     onEdit = { showFatDialog = f },
                                     onDelete = { deleteConfirm = Triple("fats", f.id, f.code) }
                                 )
@@ -257,22 +423,29 @@ fun NetworkScreen(
                 when (safeTab) {
                     0 -> showCentralDialog = FiberCentral(area = defaultArea, capacityPorts = 1024L)
                     1 -> {
-                        val firstF = fats.firstOrNull()
-                        showOnuDialog = FiberOnu(
-                            fatId = firstF?.id ?: "",
-                            fatCode = firstF?.code ?: "",
-                            centralId = firstF?.centralId ?: "",
-                            area = firstF?.area ?: defaultArea,
-                            model = "Huawei HG8145V5",
-                            opticalPowerDbm = -18.5
-                        )
+                        val targetCentral = selectedCentral ?: centrals.firstOrNull()
+                        if (targetCentral == null) {
+                            onInfoMessage("Primero crea una Central para asociarle una ODN.")
+                            onTabChange(0)
+                        } else {
+                            showOdnDialog = FiberOdn(
+                                centralId = targetCentral.id,
+                                centralCode = targetCentral.code,
+                                area = targetCentral.area,
+                                splitterRatio = "1:16",
+                                capacityFats = 16L
+                            )
+                        }
                     }
                     2 -> {
-                        val firstC = centrals.firstOrNull()
+                        val targetOdn = selectedOdn ?: odns.firstOrNull { selectedCentral == null || it.centralId == selectedCentral.id }
+                        val targetCentral = selectedCentral ?: centrals.firstOrNull { it.id == targetOdn?.centralId } ?: centrals.firstOrNull()
                         showFatDialog = FatTerminal(
-                            centralId = firstC?.id ?: "",
-                            nodeCode = firstC?.code ?: "",
-                            area = firstC?.area ?: defaultArea,
+                            centralId = targetCentral?.id ?: "",
+                            odnId = targetOdn?.id ?: "",
+                            odnCode = targetOdn?.code ?: "",
+                            nodeCode = targetOdn?.code ?: targetCentral?.code ?: "",
+                            area = targetOdn?.area ?: targetCentral?.area ?: defaultArea,
                             totalPorts = 16L,
                             usedPorts = 0L,
                             opticalPowerDbm = -18.5
@@ -301,13 +474,12 @@ fun NetworkScreen(
         )
     }
 
-    showOnuDialog?.let { editing ->
-        OnuFormDialog(
+    showOdnDialog?.let { editing ->
+        OdnFormDialog(
             initial = editing,
             centrals = centrals,
-            fats = fats,
-            onDismiss = { showOnuDialog = null },
-            onSave = { onSaveOnu(it) { showOnuDialog = null } },
+            onDismiss = { showOdnDialog = null },
+            onSave = { onSaveOdn(it) { showOdnDialog = null } },
             onMessage = onInfoMessage
         )
     }
@@ -316,9 +488,22 @@ fun NetworkScreen(
         FatFormDialog(
             initial = editing,
             centrals = centrals,
+            odns = odns,
             onDismiss = { showFatDialog = null },
             onSave = { onSaveFat(it) { showFatDialog = null } },
             onMessage = onInfoMessage
+        )
+    }
+
+    activeFatForSheet?.let { fat ->
+        FatPortsSheet(
+            fat = fat,
+            portsState = activeFatPortsState,
+            onUpdatePort = onUpdateFatPort,
+            onDismiss = {
+                managingPortsFat = null
+                onObserveFatPorts(null)
+            }
         )
     }
 
@@ -357,6 +542,9 @@ internal fun NetworkItemCard(
     progressColor: Color = AbaCobalt,
     extraBadge: String? = null,
     extraBadgeColor: Color = AbaMagenta,
+    actionLabel: String? = null,
+    actionIcon: ImageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+    onActionClick: (() -> Unit)? = null,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -403,14 +591,8 @@ internal fun NetworkItemCard(
                 StatusPill(statusLabel, statusBg, statusColor)
             }
 
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(color = AbaNavy)
-            )
-            Text(
-                text = detailLine,
-                style = MaterialTheme.typography.bodyMedium.copy(color = AbaTextSecondary)
-            )
+            Text(title, style = MaterialTheme.typography.titleMedium.copy(color = AbaNavy))
+            Text(detailLine, style = MaterialTheme.typography.bodyMedium.copy(color = AbaTextSecondary))
 
             if (progress != null) {
                 LinearProgressIndicator(
@@ -424,6 +606,37 @@ internal fun NetworkItemCard(
                 )
             }
 
+            if (actionLabel != null && onActionClick != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = AbaCobalt.copy(alpha = 0.08f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onActionClick)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = actionLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = AbaCobalt,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                        Icon(
+                            imageVector = actionIcon,
+                            contentDescription = null,
+                            tint = AbaCobalt,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -434,12 +647,7 @@ internal fun NetworkItemCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        Icons.Rounded.LocationOn,
-                        contentDescription = null,
-                        tint = AbaCobalt,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = AbaCobalt, modifier = Modifier.size(16.dp))
                     Text(
                         text = gpsLine,
                         style = MaterialTheme.typography.labelSmall.copy(color = AbaTextSecondary),
@@ -448,20 +656,10 @@ internal fun NetworkItemCard(
                 }
                 Row {
                     IconButton(onClick = onEdit) {
-                        Icon(
-                            Icons.Rounded.Edit,
-                            contentDescription = stringResource(R.string.cd_edit_item),
-                            tint = AbaCobalt,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.cd_edit_item), tint = AbaCobalt, modifier = Modifier.size(20.dp))
                     }
                     IconButton(onClick = onDelete) {
-                        Icon(
-                            Icons.Rounded.Delete,
-                            contentDescription = stringResource(R.string.cd_delete_item),
-                            tint = AbaDanger,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.cd_delete_item), tint = AbaDanger, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -612,7 +810,7 @@ private fun CentralFormDialog(
             ) {
                 OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Código (ej: CEN-01)") }, singleLine = true)
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nombre") }, singleLine = true)
-                Text("Área", style = MaterialTheme.typography.labelMedium)
+                Text("Área asignada (1–4)", style = MaterialTheme.typography.labelMedium)
                 AreaPickerRow(area) { area = it }
                 Text("Estado", style = MaterialTheme.typography.labelMedium)
                 Row(
@@ -637,7 +835,7 @@ private fun CentralFormDialog(
                     }
                     onSave(
                         initial.copy(
-                            code = code.trim(),
+                            code = code.trim().uppercase(),
                             name = name.trim(),
                             area = area,
                             status = status,
@@ -656,205 +854,106 @@ private fun CentralFormDialog(
 }
 
 @Composable
-private fun OnuFormDialog(
-    initial: FiberOnu,
-    centrals: List<FiberCentral>,
-    fats: List<FatTerminal>,
-    onDismiss: () -> Unit,
-    onSave: (FiberOnu) -> Unit,
-    onMessage: (String) -> Unit
-) {
-    var serial by remember { mutableStateOf(initial.serialNumber) }
-    var model by remember { mutableStateOf(initial.model) }
-    var clientName by remember { mutableStateOf(initial.clientName) }
-    var fatId by remember { mutableStateOf(initial.fatId) }
-    var fatCode by remember { mutableStateOf(initial.fatCode) }
-    var centralId by remember { mutableStateOf(initial.centralId) }
-    var area by remember { mutableStateOf(initial.area) }
-    var power by remember { mutableStateOf(initial.opticalPowerDbm.toString()) }
-    var status by remember { mutableStateOf(initial.status) }
-    var notes by remember { mutableStateOf(initial.notes) }
-    var lat by remember { mutableStateOf(if (initial.latitude == 0.0) "" else initial.latitude.toString()) }
-    var lng by remember { mutableStateOf(if (initial.longitude == 0.0) "" else initial.longitude.toString()) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial.id.isBlank()) "Nueva ONU" else "Editar ONU") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(value = serial, onValueChange = { serial = it }, label = { Text("Serial ONU (ej: HWTC1A2B)") }, singleLine = true)
-                OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("Modelo") }, singleLine = true)
-                OutlinedTextField(value = clientName, onValueChange = { clientName = it }, label = { Text("Cliente asignado") }, singleLine = true)
-                if (fats.isNotEmpty()) {
-                    Text("Terminal FAT asociada", style = MaterialTheme.typography.labelMedium)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        fats.forEach { f ->
-                            FilterChip(
-                                selected = fatId == f.id,
-                                onClick = {
-                                    fatId = f.id
-                                    fatCode = f.code
-                                    centralId = f.centralId
-                                    area = f.area
-                                },
-                                label = { Text(f.code) }
-                            )
-                        }
-                    }
-                } else if (centrals.isNotEmpty()) {
-                    Text("Central", style = MaterialTheme.typography.labelMedium)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        centrals.forEach { c ->
-                            FilterChip(
-                                selected = centralId == c.id,
-                                onClick = {
-                                    centralId = c.id
-                                    area = c.area
-                                },
-                                label = { Text(c.code) }
-                            )
-                        }
-                    }
-                }
-                Text("Área", style = MaterialTheme.typography.labelMedium)
-                AreaPickerRow(area) { area = it }
-                Text("Estado ONU", style = MaterialTheme.typography.labelMedium)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    OnuStatus.entries.forEach { st ->
-                        FilterChip(selected = status == st.name, onClick = { status = st.name }, label = { Text(st.label, maxLines = 1) })
-                    }
-                }
-                OutlinedTextField(value = power, onValueChange = { power = it }, label = { Text("Potencia óptica (dBm)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Observaciones") })
-                GpsCaptureRow(lat, lng, { lat = it }, { lng = it }, onMessage)
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (serial.isBlank()) {
-                        onMessage("Ingresa el número serial de la ONU.")
-                        return@Button
-                    }
-                    onSave(
-                        initial.copy(
-                            serialNumber = serial.trim().uppercase(),
-                            model = model.trim(),
-                            clientName = clientName.trim(),
-                            fatId = fatId,
-                            fatCode = fatCode.trim(),
-                            centralId = centralId,
-                            area = area,
-                            opticalPowerDbm = power.toDoubleOrNull() ?: -18.5,
-                            status = status,
-                            notes = notes.trim(),
-                            latitude = lat.toDoubleOrNull() ?: 0.0,
-                            longitude = lng.toDoubleOrNull() ?: 0.0
-                        )
-                    )
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = AbaCobalt)
-            ) { Text("Guardar") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
-    )
-}
-
-@Composable
-private fun FatFormDialog(
-    initial: FatTerminal,
+private fun OdnFormDialog(
+    initial: FiberOdn,
     centrals: List<FiberCentral>,
     onDismiss: () -> Unit,
-    onSave: (FatTerminal) -> Unit,
+    onSave: (FiberOdn) -> Unit,
     onMessage: (String) -> Unit
 ) {
     var code by remember { mutableStateOf(initial.code) }
     var name by remember { mutableStateOf(initial.name) }
     var centralId by remember { mutableStateOf(initial.centralId) }
-    var nodeCode by remember { mutableStateOf(initial.nodeCode) }
+    var centralCode by remember { mutableStateOf(initial.centralCode) }
     var area by remember { mutableStateOf(initial.area) }
-    var totalPorts by remember { mutableStateOf(initial.totalPorts.toString()) }
-    var usedPorts by remember { mutableStateOf(initial.usedPorts.toString()) }
-    var power by remember { mutableStateOf(initial.opticalPowerDbm.toString()) }
+    var splitter by remember { mutableStateOf(initial.splitterRatio) }
+    var capacityFats by remember { mutableStateOf(initial.capacityFats.toString()) }
+    var status by remember { mutableStateOf(initial.status) }
     var lat by remember { mutableStateOf(if (initial.latitude == 0.0) "" else initial.latitude.toString()) }
     var lng by remember { mutableStateOf(if (initial.longitude == 0.0) "" else initial.longitude.toString()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial.id.isBlank()) "Nueva Terminal FAT" else "Editar FAT") },
+        title = { Text(if (initial.id.isBlank()) "Nueva ODN" else "Editar ODN") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Código (ej: FAT-101-A)") }, singleLine = true)
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Ubicación / Nombre") }, singleLine = true)
-                if (centrals.isNotEmpty()) {
-                    Text("Central asociada", style = MaterialTheme.typography.labelMedium)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        centrals.forEach { c ->
-                            FilterChip(
-                                selected = centralId == c.id,
-                                onClick = {
-                                    centralId = c.id
-                                    nodeCode = c.code
-                                    area = c.area
-                                },
-                                label = { Text(c.code) }
+                Text("Central perteneciente", style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    centrals.forEach { c ->
+                        FilterChip(
+                            selected = centralId == c.id,
+                            onClick = {
+                                centralId = c.id
+                                centralCode = c.code
+                                area = c.area
+                            },
+                            label = { Text("${c.code} (${c.areaEnum.shortLabel})") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = areaColor(c.area),
+                                selectedLabelColor = Color.White
                             )
-                        }
+                        )
                     }
                 }
-                Text("Área", style = MaterialTheme.typography.labelMedium)
-                AreaPickerRow(area) { area = it }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = totalPorts, onValueChange = { totalPorts = it }, label = { Text("Total pts") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = usedPorts, onValueChange = { usedPorts = it }, label = { Text("Usados") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Código ODN (ej: ODN-01)") }, singleLine = true)
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nombre / Sector") }, singleLine = true)
+                Text("Divisor óptico (Splitter)", style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("1:4", "1:8", "1:16", "1:32", "1:64").forEach { ratio ->
+                        FilterChip(
+                            selected = splitter == ratio,
+                            onClick = { splitter = ratio },
+                            label = { Text(ratio) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AbaCobalt,
+                                selectedLabelColor = Color.White
+                            )
+                        )
+                    }
                 }
-                OutlinedTextField(value = power, onValueChange = { power = it }, label = { Text("Potencia óptica (dBm)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                OutlinedTextField(value = capacityFats, onValueChange = { capacityFats = it }, label = { Text("Capacidad de FATs") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                Text("Estado", style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CentralStatus.entries.forEach { st ->
+                        FilterChip(selected = status == st.name, onClick = { status = st.name }, label = { Text(st.label, maxLines = 1) })
+                    }
+                }
                 GpsCaptureRow(lat, lng, { lat = it }, { lng = it }, onMessage)
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    if (code.isBlank() || name.isBlank()) {
-                        onMessage("Completa código y nombre de la FAT.")
+                    if (centralId.isBlank()) {
+                        onMessage("Selecciona una Central.")
                         return@Button
                     }
-                    val tot = (totalPorts.toLongOrNull() ?: 16L).coerceIn(1L, 128L)
-                    val usd = (usedPorts.toLongOrNull() ?: 0L).coerceIn(0L, tot)
-                    val autoStatus = when {
-                        usd >= tot -> FatStatus.SATURADA.name
-                        usd > 0 -> FatStatus.PARCIAL.name
-                        else -> FatStatus.ACTIVA.name
+                    if (code.isBlank() || name.isBlank()) {
+                        onMessage("Completa código y nombre de la ODN.")
+                        return@Button
                     }
                     onSave(
                         initial.copy(
-                            code = code.trim(),
-                            name = name.trim(),
                             centralId = centralId,
-                            nodeCode = nodeCode.ifBlank { "SIN-CEN" },
+                            centralCode = centralCode.ifBlank { "CEN" },
+                            code = code.trim().uppercase(),
+                            name = name.trim(),
                             area = area,
-                            totalPorts = tot,
-                            usedPorts = usd,
-                            opticalPowerDbm = power.toDoubleOrNull() ?: -18.5,
-                            status = autoStatus,
+                            splitterRatio = splitter,
+                            capacityFats = (capacityFats.toLongOrNull() ?: 16L).coerceIn(1L, 1000L),
+                            status = status,
                             latitude = lat.toDoubleOrNull() ?: 0.0,
                             longitude = lng.toDoubleOrNull() ?: 0.0
                         )
@@ -866,3 +965,4 @@ private fun FatFormDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
     )
 }
+

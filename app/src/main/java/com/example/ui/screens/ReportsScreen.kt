@@ -52,7 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.ActivityLog
 import com.example.data.FatTerminal
 import com.example.data.FiberCentral
-import com.example.data.FiberOnu
+import com.example.data.FiberOdn
 import com.example.data.NetworkArea
 import com.example.data.ReportPeriod
 import com.example.data.SupportTicket
@@ -73,7 +73,7 @@ import java.util.Locale
 fun ReportsScreen(
     ownerName: String,
     centrals: List<FiberCentral>,
-    onus: List<FiberOnu>,
+    odns: List<FiberOdn>,
     fats: List<FatTerminal>,
     tickets: List<SupportTicket>,
     logs: List<ActivityLog>,
@@ -83,11 +83,11 @@ fun ReportsScreen(
     val context = LocalContext.current
     val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
 
-    val existingDays = remember(centrals, onus, fats, tickets, logs) {
+    val existingDays = remember(centrals, odns, fats, tickets, logs) {
         buildSet {
             add(todayKey)
             centrals.forEach { add(ExportHelper.dayKey(it.createdAt)) }
-            onus.forEach { add(ExportHelper.dayKey(it.createdAt)) }
+            odns.forEach { add(ExportHelper.dayKey(it.createdAt)) }
             fats.forEach { add(ExportHelper.dayKey(it.createdAt)) }
             tickets.forEach { add(ExportHelper.dayKey(it.createdAt)) }
             logs.forEach { add(ExportHelper.dayKey(it.createdAt)) }
@@ -107,8 +107,8 @@ fun ReportsScreen(
             }
         }
     }
-    val fOnus = remember(selectedPeriod, selectedSpecificDay, onus) {
-        onus.filter {
+    val fOdns = remember(selectedPeriod, selectedSpecificDay, odns) {
+        odns.filter {
             when (selectedPeriod) {
                 ReportPeriod.HOY -> ExportHelper.dayKey(it.createdAt) == todayKey
                 ReportPeriod.DIA_ESPECIFICO -> ExportHelper.dayKey(it.createdAt) == selectedSpecificDay
@@ -161,14 +161,14 @@ fun ReportsScreen(
             periodTitle = periodTitle,
             ownerName = ownerName,
             centrals = fCentrals,
-            onus = fOnus,
+            odns = fOdns,
             fats = fFats,
             tickets = fTickets,
             logs = fLogs
         ).onSuccess { file ->
             onReportGenerated(
                 "PDF",
-                "$periodTitle · ${fCentrals.size} cent., ${fOnus.size} ONU, ${fFats.size} FAT, ${fTickets.size} sop."
+                "$periodTitle · ${fCentrals.size} cent., ${fOdns.size} ODN, ${fFats.size} FAT, ${fTickets.size} sop."
             )
             if (shareOnly) {
                 ExportHelper.shareFile(context, file, "application/pdf", "Compartir $periodTitle")
@@ -182,14 +182,14 @@ fun ReportsScreen(
         ExportHelper.generateFullCsvExcel(
             context = context,
             centrals = centrals,
-            onus = onus,
+            odns = odns,
             fats = fats,
             tickets = tickets,
             logs = logs
         ).onSuccess { file ->
             onReportGenerated(
                 "Excel CSV",
-                "Exportación total (${centrals.size + onus.size + fats.size + tickets.size + logs.size} filas)."
+                "Exportación total (${centrals.size + odns.size + fats.size + tickets.size + logs.size} filas)."
             )
             ExportHelper.shareFile(context, file, "text/csv", "Descargar Excel (CSV) aba ultra")
         }.onFailure { onInfoMessage("Error exportando Excel: ${it.localizedMessage}") }
@@ -289,7 +289,7 @@ fun ReportsScreen(
             val areaCounts = NetworkArea.entries.map { area ->
                 area to (
                     fCentrals.count { it.area == area.name } +
-                        fOnus.count { it.area == area.name } +
+                        fOdns.count { it.area == area.name } +
                         fFats.count { it.area == area.name } +
                         fTickets.count { it.area == area.name }
                     )
@@ -309,7 +309,7 @@ fun ReportsScreen(
                     )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         ReportKpi("Centrales", fCentrals.size.toString(), AbaCobalt)
-                        ReportKpi("ONUs", fOnus.size.toString(), AbaMagenta)
+                        ReportKpi("ODNs", fOdns.size.toString(), AbaMagenta)
                         ReportKpi("FATs", fFats.size.toString(), AbaNavy)
                         ReportKpi("Inst / Rep", "$installs/$repairs", AbaSuccess)
                     }
@@ -390,7 +390,7 @@ fun ReportsScreen(
                         style = MaterialTheme.typography.titleSmall.copy(color = AbaNavy, fontWeight = FontWeight.Bold)
                     )
                     Text(
-                        "Descarga todas las actividades (${centrals.size} centrales, ${onus.size} ONUs, ${fats.size} FATs, ${tickets.size} soporte y ${logs.size} eventos) en un archivo CSV UTF-8 compatible con Excel.",
+                        "Descarga todas las actividades (${centrals.size} centrales, ${odns.size} ODNs, ${fats.size} FATs, ${tickets.size} soporte y ${logs.size} eventos) en un archivo CSV UTF-8 compatible con Excel.",
                         style = MaterialTheme.typography.bodySmall.copy(color = AbaTextSecondary)
                     )
                     Button(

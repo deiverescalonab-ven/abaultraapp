@@ -3,8 +3,10 @@ package com.example.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ActivityLog
+import com.example.data.FatPort
 import com.example.data.FatTerminal
 import com.example.data.FiberCentral
+import com.example.data.FiberOdn
 import com.example.data.FiberOnu
 import com.example.data.FiberRepository
 import com.example.data.LogCategory
@@ -16,6 +18,7 @@ import com.example.data.UserRole
 import com.example.data.userFriendlyFirestoreError
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,10 +64,21 @@ class FiberViewModel(
 
     val profileState: StateFlow<UiState<UserProfile?>> = repository.observeProfile(currentUserId).toUiState()
     val centralsState: StateFlow<UiState<List<FiberCentral>>> = repository.observeCentrals(currentUserId).toUiState()
+    val odnsState: StateFlow<UiState<List<FiberOdn>>> = repository.observeOdns(currentUserId).toUiState()
     val onusState: StateFlow<UiState<List<FiberOnu>>> = repository.observeOnus(currentUserId).toUiState()
     val fatsState: StateFlow<UiState<List<FatTerminal>>> = repository.observeFats(currentUserId).toUiState()
     val ticketsState: StateFlow<UiState<List<SupportTicket>>> = repository.observeSupportTickets(currentUserId).toUiState()
     val activityLogsState: StateFlow<UiState<List<ActivityLog>>> = repository.observeActivityLogs(currentUserId).toUiState()
+
+    private val _selectedCentralId = MutableStateFlow<String?>(null)
+    val selectedCentralId: StateFlow<String?> = _selectedCentralId.asStateFlow()
+
+    private val _selectedOdnId = MutableStateFlow<String?>(null)
+    val selectedOdnId: StateFlow<String?> = _selectedOdnId.asStateFlow()
+
+    private val _activeFatPortsState = MutableStateFlow<UiState<List<FatPort>>>(UiState.Success(emptyList()))
+    val activeFatPortsState: StateFlow<UiState<List<FatPort>>> = _activeFatPortsState.asStateFlow()
+    private var portsListenerJob: Job? = null
 
     private val _allUsersState = MutableStateFlow<UiState<List<UserProfile>>>(UiState.Loading)
     val allUsersState: StateFlow<UiState<List<UserProfile>>> = _allUsersState.asStateFlow()
@@ -100,6 +114,39 @@ class FiberViewModel(
         _selectedArea.value = area
     }
 
+    fun selectCentral(centralId: String?) {
+        if (_selectedCentralId.value != centralId) {
+            _selectedCentralId.value = centralId
+            _selectedOdnId.value = null
+        }
+    }
+
+    fun selectOdn(odnId: String?) {
+        _selectedOdnId.value = odnId
+    }
+
+    fun observePortsForFat(fatId: String?) {
+        portsListenerJob?.cancel()
+        if (fatId.isNullOrBlank()) {
+            _activeFatPortsState.value = UiState.Success(emptyList())
+            return
+        }
+        _activeFatPortsState.value = UiState.Loading
+        portsListenerJob = viewModelScope.launch {
+            repository.observeFatPorts(currentUserId, fatId)
+                .map<List<FatPort>, UiState<List<FatPort>>> { UiState.Success(it) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val root = firestoreError ?: error
+                    emit(UiState.Error(userFriendlyFirestoreError(root)))
+                }
+                .collect { _activeFatPortsState.value = it }
+        }
+    }
+
     fun saveCentral(central: FiberCentral, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             repository.saveCentral(central)
@@ -107,6 +154,19 @@ class FiberViewModel(
                     val verb = if (central.id.isBlank()) "registrada" else "actualizada"
                     _snackbarEvents.tryEmit("Central ${central.code} $verb.")
                     _notificationEvents.tryEmit("Central $verb · ${central.code}" to "${central.name} (${central.areaEnum.shortLabel})")
+                    onDone()
+                }
+                .onFailure { _snackbarEvents.tryEmit(userFriendlyFirestoreError(it)) }
+        }
+    }
+
+    fun saveOdn(odn: FiberOdn, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.saveOdn(odn)
+                .onSuccess {
+                    val verb = if (odn.id.isBlank()) "registrada" else "actualizada"
+                    _snackbarEvents.tryEmit("ODN ${odn.code.uppercase()} $verb en ${odn.centralCode}.")
+                    _notificationEvents.tryEmit("ODN $verb · ${odn.code.uppercase()}" to "${odn.name} (${odn.splitterRatio})")
                     onDone()
                 }
                 .onFailure { _snackbarEvents.tryEmit(userFriendlyFirestoreError(it)) }
@@ -128,11 +188,26 @@ class FiberViewModel(
 
     fun saveFat(fat: FatTerminal, onDone: () -> Unit = {}) {
         viewModelScope.launch {
+            val isNew = fat.id.isBlank()
             repository.saveFat(fat)
                 .onSuccess {
-                    val verb = if (fat.id.isBlank()) "registrada" else "actualizada"
-                    _snackbarEvents.tryEmit("FAT ${fat.code} $verb.")
-                    _notificationEvents.tryEmit("FAT $verb · ${fat.code}" to "${fat.usedPorts}/${fat.totalPorts} pts · ${fat.opticalPowerDbm} dBm")
+                    if (isNew) {
+                        _snackbarEvents.tryEmit("FAT ${fat.code.uppercase()} creada con ${fat.totalPorts} puertos en estado LIBRE.")
+                        _notificationEvents.tryEmit("FAT creada · ${fat.code.uppercase()}" to "${fat.totalPorts} puertos disponibles (LIBRE)")
+                    } else {
+                        _snackbarEvents.tryEmit("FAT ${fat.code.uppercase()} actualizada.")
+                    }
+                    onDone()
+                }
+                .onFailure { _snackbarEvents.tryEmit(userFriendlyFirestoreError(it)) }
+        }
+    }
+
+    fun updateFatPort(fat: FatTerminal, port: FatPort, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.updateFatPort(fat, port)
+                .onSuccess {
+                    _snackbarEvents.tryEmit("Puerto #${port.portNumber} actualizado a ${port.statusEnum.label}.")
                     onDone()
                 }
                 .onFailure { _snackbarEvents.tryEmit(userFriendlyFirestoreError(it)) }
@@ -156,8 +231,22 @@ class FiberViewModel(
 
     fun deleteItem(collection: String, id: String, label: String) {
         viewModelScope.launch {
-            repository.deleteDocument(collection, id)
-                .onSuccess { _snackbarEvents.tryEmit("$label eliminado.") }
+            val result = if (collection == "fats") {
+                repository.deleteFatWithPorts(id)
+            } else {
+                repository.deleteDocument(collection, id)
+            }
+            result
+                .onSuccess {
+                    if (collection == "centrals" && _selectedCentralId.value == id) {
+                        _selectedCentralId.value = null
+                        _selectedOdnId.value = null
+                    }
+                    if (collection == "odns" && _selectedOdnId.value == id) {
+                        _selectedOdnId.value = null
+                    }
+                    _snackbarEvents.tryEmit("$label eliminado.")
+                }
                 .onFailure { _snackbarEvents.tryEmit(userFriendlyFirestoreError(it)) }
         }
     }

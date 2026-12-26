@@ -43,6 +43,18 @@ enum class CentralStatus(val label: String) {
     }
 }
 
+enum class PortStatus(val label: String) {
+    LIBRE("Libre"),
+    OCUPADO("Ocupado"),
+    RESERVADO("Reservado"),
+    DANADO("Dañado");
+
+    companion object {
+        fun fromRaw(raw: String?): PortStatus =
+            entries.firstOrNull { it.name == raw } ?: LIBRE
+    }
+}
+
 enum class OnuStatus(val label: String) {
     ACTIVA("Activa"),
     PENDIENTE("Pendiente"),
@@ -127,6 +139,7 @@ enum class LogCategory(val label: String) {
     INSTALACION("Instalación"),
     REPARACION("Reparación"),
     NODO("Nodo"),
+    ODN("ODN"),
     ONU("ONU"),
     FAT("FAT"),
     ALERTA("Alerta"),
@@ -180,6 +193,29 @@ data class FiberCentral(
     val longitude: Double = 0.0,
     val capacityPorts: Long = 0L,
     val status: String = CentralStatus.ACTIVA.name,
+    val notes: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val areaEnum: NetworkArea get() = NetworkArea.fromRaw(area)
+    val statusEnum: CentralStatus get() = CentralStatus.fromRaw(status)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FiberOdn(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val centralId: String = "",
+    val centralCode: String = "",
+    val code: String = "",
+    val name: String = "",
+    val area: String = NetworkArea.AREA_1.name,
+    val splitterRatio: String = "1:16",
+    val capacityFats: Long = 16L,
+    val status: String = CentralStatus.ACTIVA.name,
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0,
     val notes: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -244,6 +280,8 @@ data class FatTerminal(
     val nodeId: String = "",
     val nodeCode: String = "",
     val centralId: String = "",
+    val odnId: String = "",
+    val odnCode: String = "",
     val code: String = "",
     val name: String = "",
     val area: String = NetworkArea.AREA_1.name,
@@ -259,8 +297,26 @@ data class FatTerminal(
 ) {
     val areaEnum: NetworkArea get() = NetworkArea.fromRaw(area)
     val statusEnum: FatStatus get() = FatStatus.fromRaw(status)
+    val freePorts: Long get() = (totalPorts - usedPorts).coerceAtLeast(0L)
     val occupancyRatio: Float
         get() = if (totalPorts > 0) (usedPorts.toFloat() / totalPorts.toFloat()).coerceIn(0f, 1f) else 0f
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FatPort(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val fatId: String = "",
+    val portNumber: Long = 1L,
+    val status: String = PortStatus.LIBRE.name,
+    val clientName: String = "",
+    val onuSerial: String = "",
+    val notes: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val statusEnum: PortStatus get() = PortStatus.fromRaw(status)
 }
 
 @Keep

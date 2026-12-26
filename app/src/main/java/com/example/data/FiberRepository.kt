@@ -111,6 +111,10 @@ class FiberRepository(
         observeUserSubcollection(userId, "centrals", FiberCentral::class.java)
             .map { list -> list.sortedByDescending { it.createdAt ?: Timestamp(0, 0) } }
 
+    fun observeOdns(userId: String): Flow<List<FiberOdn>> =
+        observeUserSubcollection(userId, "odns", FiberOdn::class.java)
+            .map { list -> list.sortedByDescending { it.createdAt ?: Timestamp(0, 0) } }
+
     fun observeOnus(userId: String): Flow<List<FiberOnu>> =
         observeUserSubcollection(userId, "onus", FiberOnu::class.java)
             .map { list -> list.sortedByDescending { it.createdAt ?: Timestamp(0, 0) } }
@@ -122,6 +126,31 @@ class FiberRepository(
     fun observeFats(userId: String): Flow<List<FatTerminal>> =
         observeUserSubcollection(userId, "fats", FatTerminal::class.java)
             .map { list -> list.sortedByDescending { it.createdAt ?: Timestamp(0, 0) } }
+
+    fun observeFatPorts(userId: String, fatId: String): Flow<List<FatPort>> = flow {
+        val path = "users/$userId/fats/$fatId/ports"
+        emitAll(
+            db.collection("users").document(userId)
+                .collection("fats").document(fatId)
+                .collection("ports")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(FatPort::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedBy { it.portNumber }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(ex, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
 
     fun observeClients(userId: String): Flow<List<FiberClient>> =
         observeUserSubcollection(userId, "clients", FiberClient::class.java)
@@ -279,6 +308,53 @@ class FiberRepository(
         }
     }
 
+    suspend fun saveOdn(odn: FiberOdn): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/odns"
+        return try {
+            val uid = requireUserId()
+            require(odn.centralId.isNotBlank()) { "Debes seleccionar una Central para esta ODN." }
+            require(odn.code.trim().length in 2..40) { "El código de la ODN debe tener entre 2 y 40 caracteres." }
+            require(odn.name.trim().length in 2..100) { "El nombre de la ODN debe tener entre 2 y 100 caracteres." }
+            require(odn.capacityFats in 1..1000) { "Capacidad de FATs inválida (1–1000)." }
+            val col = db.collection("users").document(uid).collection("odns")
+            val isNew = odn.id.isBlank()
+            val docRef = if (isNew) col.document() else col.document(odn.id)
+            path = docRef.path
+            val fields = mapOf(
+                "centralId" to odn.centralId.take(128),
+                "centralCode" to odn.centralCode.ifBlank { "CEN" }.take(40),
+                "code" to odn.code.trim().uppercase(),
+                "name" to odn.name.trim(),
+                "area" to odn.area,
+                "splitterRatio" to odn.splitterRatio.ifBlank { "1:16" }.take(20),
+                "capacityFats" to odn.capacityFats,
+                "status" to odn.status,
+                "latitude" to odn.latitude.coerceIn(-90.0, 90.0),
+                "longitude" to odn.longitude.coerceIn(-180.0, 180.0),
+                "notes" to odn.notes.trim().take(500),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (isNew) {
+                docRef.set(fields + mapOf("userId" to uid, "createdAt" to FieldValue.serverTimestamp())).await()
+                logActivityInternal(
+                    uid,
+                    "ODN registrada",
+                    "${odn.code.uppercase()} · ${odn.name} (Central ${odn.centralCode})",
+                    LogCategory.ODN,
+                    odn.area
+                )
+            } else {
+                docRef.update(fields).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, if (odn.id.isBlank()) OperationType.CREATE else OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun saveOnu(onu: FiberOnu): Result<Unit> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/onus"
         return try {
@@ -326,38 +402,166 @@ class FiberRepository(
             require(fat.code.trim().length in 2..40) { "El código de la FAT debe tener entre 2 y 40 caracteres." }
             require(fat.name.trim().length in 2..100) { "El nombre de la FAT debe tener entre 2 y 100 caracteres." }
             require(fat.totalPorts in 1..128) { "Puertos totales debe estar entre 1 y 128." }
-            require(fat.usedPorts in 0..fat.totalPorts) { "Puertos usados no puede superar el total." }
             val col = db.collection("users").document(uid).collection("fats")
             val isNew = fat.id.isBlank()
             val docRef = if (isNew) col.document() else col.document(fat.id)
             path = docRef.path
+
+            val safeUsed = if (isNew) 0L else fat.usedPorts.coerceIn(0L, fat.totalPorts)
+            val safeStatus = when {
+                isNew -> FatStatus.ACTIVA.name
+                safeUsed >= fat.totalPorts -> FatStatus.SATURADA.name
+                safeUsed > 0L -> FatStatus.PARCIAL.name
+                else -> FatStatus.ACTIVA.name
+            }
+
             val fields = mapOf(
                 "nodeId" to fat.nodeId.take(128),
-                "nodeCode" to fat.nodeCode.ifBlank { "SIN-NOD" }.take(40),
+                "nodeCode" to fat.nodeCode.ifBlank { fat.odnCode.ifBlank { "SIN-ODN" } }.take(40),
                 "centralId" to fat.centralId.take(128),
-                "code" to fat.code.trim(),
+                "odnId" to fat.odnId.take(128),
+                "odnCode" to fat.odnCode.trim().take(40),
+                "code" to fat.code.trim().uppercase(),
                 "name" to fat.name.trim(),
                 "area" to fat.area,
                 "latitude" to fat.latitude.coerceIn(-90.0, 90.0),
                 "longitude" to fat.longitude.coerceIn(-180.0, 180.0),
                 "totalPorts" to fat.totalPorts,
-                "usedPorts" to fat.usedPorts,
+                "usedPorts" to safeUsed,
                 "opticalPowerDbm" to fat.opticalPowerDbm.coerceIn(-60.0, 15.0),
-                "status" to fat.status,
+                "status" to safeStatus,
                 "notes" to fat.notes.trim().take(500),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+
             if (isNew) {
-                docRef.set(fields + mapOf("userId" to uid, "createdAt" to FieldValue.serverTimestamp())).await()
-                logActivityInternal(uid, "FAT registrada", "${fat.code} (${fat.usedPorts}/${fat.totalPorts} pts · ${fat.opticalPowerDbm} dBm)", LogCategory.FAT, fat.area)
+                val batch = db.batch()
+                batch.set(
+                    docRef,
+                    fields + mapOf("userId" to uid, "createdAt" to FieldValue.serverTimestamp())
+                )
+                // Initialize every assigned port with status LIBRE
+                for (portNum in 1L..fat.totalPorts) {
+                    val portRef = docRef.collection("ports").document("p_$portNum")
+                    batch.set(
+                        portRef,
+                        mapOf(
+                            "userId" to uid,
+                            "fatId" to docRef.id,
+                            "portNumber" to portNum,
+                            "status" to PortStatus.LIBRE.name,
+                            "clientName" to "",
+                            "onuSerial" to "",
+                            "notes" to "",
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                batch.commit().await()
+                val odnLabel = if (fat.odnCode.isNotBlank()) "ODN ${fat.odnCode} · " else ""
+                logActivityInternal(
+                    uid,
+                    "FAT registrada · ${fat.code.uppercase()}",
+                    "${odnLabel}${fat.totalPorts} puertos inicializados en estado LIBRE.",
+                    LogCategory.FAT,
+                    fat.area
+                )
             } else {
-                docRef.update(fields).await()
+                // Ensure any missing ports (e.g., expanded totalPorts or legacy FAT) are created as LIBRE
+                val existingPortsSnap = docRef.collection("ports").get().await()
+                val existingPortNums = existingPortsSnap.documents.mapNotNull { it.getLong("portNumber") }.toSet()
+                val batch = db.batch()
+                batch.update(docRef, fields)
+                for (portNum in 1L..fat.totalPorts) {
+                    if (portNum !in existingPortNums) {
+                        val portRef = docRef.collection("ports").document("p_$portNum")
+                        batch.set(
+                            portRef,
+                            mapOf(
+                                "userId" to uid,
+                                "fatId" to docRef.id,
+                                "portNumber" to portNum,
+                                "status" to PortStatus.LIBRE.name,
+                                "clientName" to "",
+                                "onuSerial" to "",
+                                "notes" to "",
+                                "createdAt" to FieldValue.serverTimestamp(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                }
+                batch.commit().await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, if (fat.id.isBlank()) OperationType.CREATE else OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateFatPort(fat: FatTerminal, port: FatPort): Result<Unit> {
+        val path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/fats/${fat.id}/ports/${port.id}"
+        return try {
+            val uid = requireUserId()
+            require(fat.id.isNotBlank()) { "FAT inválida." }
+            val portDocId = port.id.ifBlank { "p_${port.portNumber}" }
+            val fatRef = db.collection("users").document(uid).collection("fats").document(fat.id)
+            val portRef = fatRef.collection("ports").document(portDocId)
+
+            portRef.update(
+                mapOf(
+                    "status" to port.status,
+                    "clientName" to port.clientName.trim().take(120),
+                    "onuSerial" to port.onuSerial.trim().uppercase().take(60),
+                    "notes" to port.notes.trim().take(500),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            val allPortsSnap = fatRef.collection("ports").get().await()
+            val occupiedCount = allPortsSnap.documents.count {
+                it.getString("status") == PortStatus.OCUPADO.name
+            }.toLong().coerceIn(0L, fat.totalPorts)
+            val newFatStatus = when {
+                occupiedCount >= fat.totalPorts -> FatStatus.SATURADA.name
+                occupiedCount > 0L -> FatStatus.PARCIAL.name
+                else -> FatStatus.ACTIVA.name
+            }
+            fatRef.update(
+                mapOf(
+                    "usedPorts" to occupiedCount,
+                    "status" to newFatStatus,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteFatWithPorts(fatId: String): Result<Unit> {
+        val path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/fats/$fatId"
+        return try {
+            val uid = requireUserId()
+            val fatRef = db.collection("users").document(uid).collection("fats").document(fatId)
+            val portsSnap = fatRef.collection("ports").get().await()
+            val batch = db.batch()
+            portsSnap.documents.forEach { batch.delete(it.reference) }
+            batch.delete(fatRef)
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }

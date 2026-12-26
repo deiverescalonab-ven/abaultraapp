@@ -234,16 +234,19 @@ private fun AuthenticatedShell(
 
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
     val centralsState by viewModel.centralsState.collectAsStateWithLifecycle()
-    val onusState by viewModel.onusState.collectAsStateWithLifecycle()
+    val odnsState by viewModel.odnsState.collectAsStateWithLifecycle()
     val fatsState by viewModel.fatsState.collectAsStateWithLifecycle()
     val ticketsState by viewModel.ticketsState.collectAsStateWithLifecycle()
     val logsState by viewModel.activityLogsState.collectAsStateWithLifecycle()
     val allUsersState by viewModel.allUsersState.collectAsStateWithLifecycle()
+    val activeFatPortsState by viewModel.activeFatPortsState.collectAsStateWithLifecycle()
     val selectedArea by viewModel.selectedArea.collectAsStateWithLifecycle()
+    val selectedCentralId by viewModel.selectedCentralId.collectAsStateWithLifecycle()
+    val selectedOdnId by viewModel.selectedOdnId.collectAsStateWithLifecycle()
 
     val profile = (profileState as? UiState.Success)?.data
     val centrals = (centralsState as? UiState.Success)?.data.orEmpty()
-    val onus = (onusState as? UiState.Success)?.data.orEmpty()
+    val odns = (odnsState as? UiState.Success)?.data.orEmpty()
     val fats = (fatsState as? UiState.Success)?.data.orEmpty()
     val tickets = (ticketsState as? UiState.Success)?.data.orEmpty()
     val logs = (logsState as? UiState.Success)?.data.orEmpty()
@@ -272,7 +275,7 @@ private fun AuthenticatedShell(
 
     val (headerTitle, headerSubtitle) = when (currentScreen) {
         AppScreen.HOME -> "Servicios" to "Control centralizado de fibra óptica"
-        AppScreen.NETWORK -> "Red Fibra" to "Centrales por área, ONUs y FATs"
+        AppScreen.NETWORK -> "Red Fibra" to "Centrales, ODNs, FATs y puertos"
         AppScreen.SUPPORT -> "Soporte" to "Instalaciones y reparaciones en campo"
         AppScreen.USERS -> "Usuarios" to "Gestión de roles (Supervisor / Técnico)"
         AppScreen.MAP -> "Mapa GPS" to "Cobertura en vivo · Áreas 1–4"
@@ -310,7 +313,7 @@ private fun AuthenticatedShell(
                     when (currentScreen) {
                         AppScreen.HOME -> HomeScreen(
                             centrals = centrals,
-                            onus = onus,
+                            odns = odns,
                             fats = fats,
                             tickets = tickets,
                             isSupervisor = isSupervisor,
@@ -330,12 +333,19 @@ private fun AuthenticatedShell(
                             onTabChange = { networkSubTab = it },
                             selectedArea = selectedArea,
                             onSelectArea = viewModel::selectArea,
+                            selectedCentralId = selectedCentralId,
+                            onSelectCentral = viewModel::selectCentral,
+                            selectedOdnId = selectedOdnId,
+                            onSelectOdn = viewModel::selectOdn,
                             centrals = centrals,
-                            onus = onus,
+                            odns = odns,
                             fats = fats,
+                            activeFatPortsState = activeFatPortsState,
+                            onObserveFatPorts = viewModel::observePortsForFat,
                             onSaveCentral = viewModel::saveCentral,
-                            onSaveOnu = viewModel::saveOnu,
+                            onSaveOdn = viewModel::saveOdn,
                             onSaveFat = viewModel::saveFat,
+                            onUpdateFatPort = viewModel::updateFatPort,
                             onDeleteItem = viewModel::deleteItem,
                             onInfoMessage = viewModel::emitMessage
                         )
@@ -346,7 +356,6 @@ private fun AuthenticatedShell(
                             technicianDefaultName = effectiveName,
                             tickets = tickets,
                             fats = fats,
-                            onus = onus,
                             onSaveTicket = viewModel::saveSupportTicket,
                             onDeleteItem = viewModel::deleteItem,
                             onInfoMessage = viewModel::emitMessage
@@ -362,7 +371,7 @@ private fun AuthenticatedShell(
 
                         AppScreen.MAP -> CoverageMapScreen(
                             centrals = centrals,
-                            onus = onus,
+                            odns = odns,
                             fats = fats,
                             tickets = tickets,
                             selectedArea = selectedArea,
@@ -376,7 +385,7 @@ private fun AuthenticatedShell(
                         AppScreen.REPORTS -> ReportsScreen(
                             ownerName = effectiveName,
                             centrals = centrals,
-                            onus = onus,
+                            odns = odns,
                             fats = fats,
                             tickets = tickets,
                             logs = logs,
