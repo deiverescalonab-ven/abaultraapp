@@ -57,7 +57,9 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,7 +79,9 @@ private fun AbaUltraApp() {
     val context = LocalContext.current
 
     LaunchedEffect(Unit) {
-        NotificationHelper.ensureChannel(context.applicationContext)
+        withContext(Dispatchers.IO) {
+            NotificationHelper.ensureChannel(context.applicationContext)
+        }
     }
 
     if (showSplash) {
@@ -355,7 +359,11 @@ private fun AuthenticatedShell(
                             onSelectArea = viewModel::selectArea,
                             technicianDefaultName = effectiveName,
                             tickets = tickets,
+                            centrals = centrals,
+                            odns = odns,
                             fats = fats,
+                            activeFatPortsState = activeFatPortsState,
+                            onObserveFatPorts = viewModel::observePortsForFat,
                             onSaveTicket = viewModel::saveSupportTicket,
                             onDeleteItem = viewModel::deleteItem,
                             onInfoMessage = viewModel::emitMessage

@@ -1,11 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -31,16 +28,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -53,43 +50,53 @@ import com.example.R
 import com.example.ui.theme.AbaCobalt
 import com.example.ui.theme.AbaCyanGlow
 import com.example.ui.theme.AbaNavy
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun SplashScreen(onFinished: () -> Unit) {
+    // Frame-0 starts completely static so SurfaceSyncGroup commits instantly.
+    val outerAngle = remember { Animatable(0f) }
+    val innerAngle = remember { Animatable(360f) }
+    val progress = remember { Animatable(0f) }
+    val pulse = remember { Animatable(0.85f) }
+
     LaunchedEffect(Unit) {
-        delay(1800L)
+        // Yield briefly so the very first frame flushes to WindowManager immediately.
+        delay(80L)
+        coroutineScope {
+            launch {
+                outerAngle.animateTo(
+                    targetValue = 160f,
+                    animationSpec = tween(durationMillis = 1550, easing = LinearEasing)
+                )
+            }
+            launch {
+                innerAngle.animateTo(
+                    targetValue = 150f,
+                    animationSpec = tween(durationMillis = 1550, easing = LinearEasing)
+                )
+            }
+            launch {
+                progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 1480, easing = FastOutSlowInEasing)
+                )
+            }
+            launch {
+                pulse.animateTo(
+                    targetValue = 0.45f,
+                    animationSpec = tween(durationMillis = 740, easing = FastOutSlowInEasing)
+                )
+                pulse.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 740, easing = FastOutSlowInEasing)
+                )
+            }
+        }
         onFinished()
     }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "splash_arcs")
-    val outerAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "outer_angle"
-    )
-    val innerAngle by infiniteTransition.animateFloat(
-        initialValue = 360f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "inner_angle"
-    )
-    val pulse by infiniteTransition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
 
     Box(
         modifier = Modifier
@@ -104,51 +111,44 @@ fun SplashScreen(onFinished: () -> Unit) {
             modifier = Modifier.fillMaxSize()
         )
 
-        // Hardware-accelerated rotating outer arc layer
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { rotationZ = outerAngle }
-        ) {
+        // Single draw-phase-only Canvas (no per-frame recomposition or extra hardware layers).
+        Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            val radius = size.minDimension * 0.423f
-            drawArc(
-                color = AbaCyanGlow.copy(alpha = 0.85f),
-                startAngle = 200f,
-                sweepAngle = 78f,
-                useCenter = false,
-                topLeft = Offset(center.x - radius, center.y - radius),
-                size = Size(radius * 2f, radius * 2f),
-                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
-            )
-            drawArc(
-                color = Color.White.copy(alpha = 0.45f),
-                startAngle = 35f,
-                sweepAngle = 48f,
-                useCenter = false,
-                topLeft = Offset(center.x - radius, center.y - radius),
-                size = Size(radius * 2f, radius * 2f),
-                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-            )
-        }
+            val outerRadius = size.minDimension * 0.423f
+            val innerRadius = size.minDimension * 0.343f
 
-        // Hardware-accelerated counter-rotating inner arc layer
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { rotationZ = innerAngle }
-        ) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val radius = size.minDimension * 0.343f
-            drawArc(
-                color = AbaCyanGlow.copy(alpha = 0.72f),
-                startAngle = 20f,
-                sweepAngle = 92f,
-                useCenter = false,
-                topLeft = Offset(center.x - radius, center.y - radius),
-                size = Size(radius * 2f, radius * 2f),
-                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-            )
+            rotate(degrees = outerAngle.value, pivot = center) {
+                drawArc(
+                    color = AbaCyanGlow.copy(alpha = 0.85f),
+                    startAngle = 200f,
+                    sweepAngle = 78f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - outerRadius, center.y - outerRadius),
+                    size = Size(outerRadius * 2f, outerRadius * 2f),
+                    style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = Color.White.copy(alpha = 0.45f),
+                    startAngle = 35f,
+                    sweepAngle = 48f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - outerRadius, center.y - outerRadius),
+                    size = Size(outerRadius * 2f, outerRadius * 2f),
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+
+            rotate(degrees = innerAngle.value, pivot = center) {
+                drawArc(
+                    color = AbaCyanGlow.copy(alpha = 0.72f),
+                    startAngle = 20f,
+                    sweepAngle = 92f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - innerRadius, center.y - innerRadius),
+                    size = Size(innerRadius * 2f, innerRadius * 2f),
+                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
         }
 
         Column(
@@ -171,7 +171,7 @@ fun SplashScreen(onFinished: () -> Unit) {
                     Box(
                         modifier = Modifier
                             .size(9.dp)
-                            .alpha(pulse)
+                            .graphicsLayer { alpha = pulse.value }
                             .clip(CircleShape)
                             .background(AbaCyanGlow)
                     )
@@ -187,6 +187,7 @@ fun SplashScreen(onFinished: () -> Unit) {
             }
             Spacer(modifier = Modifier.height(14.dp))
             LinearProgressIndicator(
+                progress = { progress.value },
                 modifier = Modifier
                     .fillMaxWidth(0.55f)
                     .height(4.dp)

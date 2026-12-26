@@ -566,24 +566,52 @@ class FiberRepository(
         }
     }
 
-    suspend fun saveSupportTicket(ticket: SupportTicket): Result<Unit> {
+    suspend fun saveSupportTicket(
+        ticket: SupportTicket,
+        previousTicket: SupportTicket? = null
+    ): Result<Unit> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/support_tickets"
         return try {
             val uid = requireUserId()
             require(ticket.ticketCode.trim().length in 2..40) { "El código de orden debe tener entre 2 y 40 caracteres." }
             require(ticket.title.trim().length in 2..120) { "El título debe tener entre 2 y 120 caracteres." }
             require(ticket.clientName.trim().length in 2..120) { "El cliente es obligatorio." }
+            require(ticket.portNumber in 0L..128L) { "Número de puerto inválido (0–128)." }
+            require(ticket.fatPowerDbm in -60.0..15.0) { "Potencia FAT dBm fuera de rango (-60 a 15)." }
+            require(ticket.rosetaPowerDbm in -60.0..15.0) { "Potencia Roseta dBm fuera de rango (-60 a 15)." }
+            require(ticket.dropMeters in 0.0..10000.0) { "Metros drop inválidos (0 a 10000)." }
+
             val col = db.collection("users").document(uid).collection("support_tickets")
             val isNew = ticket.id.isBlank()
             val docRef = if (isNew) col.document() else col.document(ticket.id)
             path = docRef.path
+            val safeKind = if (ticket.type == SupportType.INSTALACION.name) {
+                InstallationKind.fromRaw(ticket.installationType).name
+            } else {
+                ""
+            }
             val fields = mapOf(
                 "ticketCode" to ticket.ticketCode.trim().uppercase(),
                 "type" to ticket.type,
                 "title" to ticket.title.trim().take(120),
                 "clientName" to ticket.clientName.trim().take(120),
                 "contractNumber" to ticket.contractNumber.trim().take(60),
+                "centralId" to ticket.centralId.trim().take(128),
+                "centralCode" to ticket.centralCode.trim().take(40),
+                "odnId" to ticket.odnId.trim().take(128),
+                "odnCode" to ticket.odnCode.trim().take(40),
+                "fatId" to ticket.fatId.trim().take(128),
                 "fatCode" to ticket.fatCode.trim().take(40),
+                "portNumber" to ticket.portNumber,
+                "installationType" to safeKind,
+                "clientIdNumber" to ticket.clientIdNumber.trim().take(30),
+                "clientPhone" to ticket.clientPhone.trim().take(30),
+                "visitDate" to ticket.visitDate.trim().take(20),
+                "fatPowerDbm" to ticket.fatPowerDbm,
+                "rosetaPowerDbm" to ticket.rosetaPowerDbm,
+                "dropMeters" to ticket.dropMeters,
+                "crew" to ticket.crew.trim().take(500),
+                "sheetPhotoUri" to ticket.sheetPhotoUri.trim().take(500),
                 "onuSerial" to ticket.onuSerial.trim().uppercase().take(60),
                 "area" to ticket.area,
                 "priority" to ticket.priority,
@@ -597,16 +625,55 @@ class FiberRepository(
             )
             if (isNew) {
                 docRef.set(fields + mapOf("userId" to uid, "createdAt" to FieldValue.serverTimestamp())).await()
+            } else {
+                docRef.update(fields).await()
+            }
+
+            // Release previous FAT port if reassigned during an edit
+            if (
+                previousTicket != null &&
+                previousTicket.type == SupportType.INSTALACION.name &&
+                previousTicket.fatId.isNotBlank() &&
+                previousTicket.portNumber > 0L &&
+                (previousTicket.fatId != ticket.fatId || previousTicket.portNumber != ticket.portNumber)
+            ) {
+                releaseOrUpdateFatPortInternal(
+                    uid = uid,
+                    fatId = previousTicket.fatId,
+                    portNumber = previousTicket.portNumber,
+                    status = PortStatus.LIBRE.name,
+                    clientName = "",
+                    notes = ""
+                )
+            }
+
+            // Mark selected FAT port as OCUPADO when saving an installation
+            if (
+                ticket.type == SupportType.INSTALACION.name &&
+                ticket.fatId.isNotBlank() &&
+                ticket.portNumber > 0L
+            ) {
+                val noteDetail = "Instalación ${ticket.ticketCode.trim().uppercase()} (${InstallationKind.fromRaw(safeKind).label})"
+                releaseOrUpdateFatPortInternal(
+                    uid = uid,
+                    fatId = ticket.fatId,
+                    portNumber = ticket.portNumber,
+                    status = PortStatus.OCUPADO.name,
+                    clientName = ticket.clientName.trim().take(120),
+                    notes = noteDetail
+                )
+            }
+
+            if (isNew) {
                 val cat = if (ticket.type == SupportType.INSTALACION.name) LogCategory.INSTALACION else LogCategory.REPARACION
+                val portInfo = if (ticket.portNumber > 0L) " · Puerto #${ticket.portNumber} OCUPADO" else ""
                 logActivityInternal(
                     uid,
                     "${ticket.typeEnum.label} · ${ticket.ticketCode.uppercase()}",
-                    "${ticket.clientName} — ${ticket.title} (${ticket.statusEnum.label})",
+                    "${ticket.clientName} — ${ticket.title}${portInfo} (${ticket.statusEnum.label})",
                     cat,
                     ticket.area
                 )
-            } else {
-                docRef.update(fields).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -615,6 +682,62 @@ class FiberRepository(
             handleFirestoreError(e, if (ticket.id.isBlank()) OperationType.CREATE else OperationType.UPDATE, path)
             Result.failure(e)
         }
+    }
+
+    private suspend fun releaseOrUpdateFatPortInternal(
+        uid: String,
+        fatId: String,
+        portNumber: Long,
+        status: String,
+        clientName: String,
+        notes: String
+    ) {
+        val fatRef = db.collection("users").document(uid).collection("fats").document(fatId)
+        val fatSnap = fatRef.get().await()
+        if (!fatSnap.exists()) return
+        val totalPorts = (fatSnap.getLong("totalPorts") ?: 128L).coerceIn(1L, 128L)
+        val portRef = fatRef.collection("ports").document("p_$portNumber")
+        val portSnap = portRef.get().await()
+        if (portSnap.exists()) {
+            portRef.update(
+                mapOf(
+                    "status" to status,
+                    "clientName" to clientName,
+                    "notes" to notes.take(500),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } else {
+            portRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "fatId" to fatId,
+                    "portNumber" to portNumber,
+                    "status" to status,
+                    "clientName" to clientName,
+                    "onuSerial" to "",
+                    "notes" to notes.take(500),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
+        val allPortsSnap = fatRef.collection("ports").get().await()
+        val occupiedCount = allPortsSnap.documents.count {
+            it.getString("status") == PortStatus.OCUPADO.name
+        }.toLong().coerceIn(0L, totalPorts)
+        val newFatStatus = when {
+            occupiedCount >= totalPorts -> FatStatus.SATURADA.name
+            occupiedCount > 0L -> FatStatus.PARCIAL.name
+            else -> FatStatus.ACTIVA.name
+        }
+        fatRef.update(
+            mapOf(
+                "usedPorts" to occupiedCount,
+                "status" to newFatStatus,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
     }
 
     suspend fun deleteDocument(collectionName: String, docId: String): Result<Unit> {

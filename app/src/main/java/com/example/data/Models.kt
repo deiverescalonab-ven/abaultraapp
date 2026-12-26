@@ -112,6 +112,16 @@ enum class SupportType(val label: String) {
     }
 }
 
+enum class InstallationKind(val label: String) {
+    INSTALACION_NUEVA("Instalación Nueva"),
+    MUDANZA("Mudanza");
+
+    companion object {
+        fun fromRaw(raw: String?): InstallationKind =
+            entries.firstOrNull { it.name == raw } ?: INSTALACION_NUEVA
+    }
+}
+
 enum class TicketPriority(val label: String) {
     ALTA("Alta"),
     MEDIA("Media"),
@@ -356,7 +366,22 @@ data class SupportTicket(
     val title: String = "",
     val clientName: String = "",
     val contractNumber: String = "",
+    val centralId: String = "",
+    val centralCode: String = "",
+    val odnId: String = "",
+    val odnCode: String = "",
+    val fatId: String = "",
     val fatCode: String = "",
+    val portNumber: Long = 0L,
+    val installationType: String = InstallationKind.INSTALACION_NUEVA.name,
+    val clientIdNumber: String = "",
+    val clientPhone: String = "",
+    val visitDate: String = "",
+    val fatPowerDbm: Double = 0.0,
+    val rosetaPowerDbm: Double = 0.0,
+    val dropMeters: Double = 0.0,
+    val crew: String = "",
+    val sheetPhotoUri: String = "",
     val onuSerial: String = "",
     val area: String = NetworkArea.AREA_1.name,
     val priority: String = TicketPriority.MEDIA.name,
@@ -371,6 +396,7 @@ data class SupportTicket(
 ) {
     val areaEnum: NetworkArea get() = NetworkArea.fromRaw(area)
     val typeEnum: SupportType get() = SupportType.fromRaw(type)
+    val installationKindEnum: InstallationKind get() = InstallationKind.fromRaw(installationType)
     val priorityEnum: TicketPriority get() = TicketPriority.fromRaw(priority)
     val statusEnum: TicketStatus get() = TicketStatus.fromRaw(status)
 }

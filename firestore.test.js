@@ -321,3 +321,95 @@ test("ODNs and FAT ports initialize as LIBRE and validate transitions cleanly", 
   );
 });
 
+test("Full Installation ticket fields validate cleanly and reject invalid installationType or dropMeters", async () => {
+  const techDb = testEnv.authenticatedContext(TECH_UID).firestore();
+  const ts = nowPast();
+
+  await assertSucceeds(
+    techDb.collection("users").doc(TECH_UID).collection("support_tickets").doc("tk_full").set({
+      userId: TECH_UID,
+      ticketCode: "INS-501",
+      type: "INSTALACION",
+      title: "Instalación Nueva · Maria Gomez",
+      clientName: "Maria Gomez",
+      contractNumber: "V-20123456",
+      centralId: "cen_1",
+      centralCode: "CEN-01",
+      odnId: "odn_1",
+      odnCode: "ODN-01",
+      fatId: "fat_1",
+      fatCode: "FAT-01-A",
+      portNumber: 3,
+      installationType: "INSTALACION_NUEVA",
+      clientIdNumber: "20123456",
+      clientPhone: "04141234567",
+      visitDate: "2026-12-26",
+      fatPowerDbm: -17.8,
+      rosetaPowerDbm: -19.4,
+      dropMeters: 65.5,
+      crew: "Cuadrilla Norte #2: Luis Pérez, José Gómez",
+      sheetPhotoUri: "file:///data/user/0/app/files/planillas/p1.jpg",
+      onuSerial: "",
+      area: "AREA_1",
+      priority: "MEDIA",
+      status: "COMPLETADA",
+      technicianName: "Carlos Técnico",
+      address: "Av. Bolívar Casa 14",
+      latitude: 10.491,
+      longitude: -66.854,
+      notes: "Planilla verificada",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Reject invalid installationType
+  await assertFails(
+    techDb.collection("users").doc(TECH_UID).collection("support_tickets").doc("tk_bad_kind").set({
+      userId: TECH_UID,
+      ticketCode: "INS-502",
+      type: "INSTALACION",
+      title: "Inválida",
+      clientName: "Test User",
+      contractNumber: "1",
+      fatCode: "FAT-01-A",
+      installationType: "INVALIDA",
+      onuSerial: "",
+      area: "AREA_1",
+      priority: "MEDIA",
+      status: "PENDIENTE",
+      technicianName: "Carlos",
+      address: "Dir",
+      latitude: 10.0,
+      longitude: -66.0,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Reject negative dropMeters
+  await assertFails(
+    techDb.collection("users").doc(TECH_UID).collection("support_tickets").doc("tk_bad_drop").set({
+      userId: TECH_UID,
+      ticketCode: "INS-503",
+      type: "INSTALACION",
+      title: "Inválida",
+      clientName: "Test User",
+      contractNumber: "1",
+      fatCode: "FAT-01-A",
+      dropMeters: -10.0,
+      onuSerial: "",
+      area: "AREA_1",
+      priority: "MEDIA",
+      status: "PENDIENTE",
+      technicianName: "Carlos",
+      address: "Dir",
+      latitude: 10.0,
+      longitude: -66.0,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+});
+
+

@@ -214,12 +214,19 @@ class FiberViewModel(
         }
     }
 
-    fun saveSupportTicket(ticket: SupportTicket, onDone: () -> Unit = {}) {
+    fun saveSupportTicket(
+        ticket: SupportTicket,
+        previousTicket: SupportTicket? = null,
+        onDone: () -> Unit = {}
+    ) {
         viewModelScope.launch {
-            repository.saveSupportTicket(ticket)
+            repository.saveSupportTicket(ticket, previousTicket)
                 .onSuccess {
                     val verb = if (ticket.id.isBlank()) "creada" else "actualizada"
-                    _snackbarEvents.tryEmit("${ticket.typeEnum.label} ${ticket.ticketCode.uppercase()} $verb.")
+                    val portMsg = if (ticket.portNumber > 0L && ticket.fatCode.isNotBlank()) {
+                        " Puerto #${ticket.portNumber} (${ticket.fatCode}) en estado OCUPADO."
+                    } else ""
+                    _snackbarEvents.tryEmit("${ticket.typeEnum.label} ${ticket.ticketCode.uppercase()} $verb.$portMsg")
                     _notificationEvents.tryEmit(
                         "${ticket.typeEnum.label} $verb" to "${ticket.clientName} · ${ticket.statusEnum.label}"
                     )

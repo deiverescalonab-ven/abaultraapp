@@ -217,6 +217,21 @@ service cloud.firestore {
              data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 120 &&
              data.contractNumber is string && data.contractNumber.size() <= 60 &&
              data.fatCode is string && data.fatCode.size() <= 40 &&
+             isOptionalString(data, 'fatId', 128) &&
+             isOptionalString(data, 'centralId', 128) &&
+             isOptionalString(data, 'centralCode', 40) &&
+             isOptionalString(data, 'odnId', 128) &&
+             isOptionalString(data, 'odnCode', 40) &&
+             (!('portNumber' in data) || (data.portNumber is int && data.portNumber >= 0 && data.portNumber <= 128)) &&
+             (!('installationType' in data) || data.installationType in ['INSTALACION_NUEVA', 'MUDANZA', '']) &&
+             isOptionalString(data, 'clientIdNumber', 30) &&
+             isOptionalString(data, 'clientPhone', 30) &&
+             isOptionalString(data, 'visitDate', 20) &&
+             (!('fatPowerDbm' in data) || (data.fatPowerDbm is number && data.fatPowerDbm >= -60.0 && data.fatPowerDbm <= 15.0)) &&
+             (!('rosetaPowerDbm' in data) || (data.rosetaPowerDbm is number && data.rosetaPowerDbm >= -60.0 && data.rosetaPowerDbm <= 15.0)) &&
+             (!('dropMeters' in data) || (data.dropMeters is number && data.dropMeters >= 0.0 && data.dropMeters <= 10000.0)) &&
+             isOptionalString(data, 'crew', 500) &&
+             isOptionalString(data, 'sheetPhotoUri', 500) &&
              data.onuSerial is string && data.onuSerial.size() <= 60 &&
              isValidArea(data.area) &&
              data.priority in ['ALTA', 'MEDIA', 'BAJA'] &&
@@ -414,13 +429,13 @@ service cloud.firestore {
                          isValidId(userId) && isValidId(ticketId) &&
                          isValidSupportTicket(incoming(), userId) &&
                          incoming().keys().hasAll(['userId', 'ticketCode', 'type', 'title', 'clientName', 'contractNumber', 'fatCode', 'onuSerial', 'area', 'priority', 'status', 'technicianName', 'address', 'latitude', 'longitude', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'ticketCode', 'type', 'title', 'clientName', 'contractNumber', 'fatCode', 'onuSerial', 'area', 'priority', 'status', 'technicianName', 'address', 'latitude', 'longitude', 'notes', 'createdAt', 'updatedAt']);
+                         incoming().keys().hasOnly(['userId', 'ticketCode', 'type', 'title', 'clientName', 'contractNumber', 'fatCode', 'fatId', 'centralId', 'centralCode', 'odnId', 'odnCode', 'portNumber', 'installationType', 'clientIdNumber', 'clientPhone', 'visitDate', 'fatPowerDbm', 'rosetaPowerDbm', 'dropMeters', 'crew', 'sheetPhotoUri', 'onuSerial', 'area', 'priority', 'status', 'technicianName', 'address', 'latitude', 'longitude', 'notes', 'createdAt', 'updatedAt']);
         allow update: if (isOwner(userId) || isSupervisor()) &&
                          isValidId(userId) && isValidId(ticketId) &&
                          isValidSupportTicket(incoming(), userId) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['ticketCode', 'type', 'title', 'clientName', 'contractNumber', 'fatCode', 'onuSerial', 'area', 'priority', 'status', 'technicianName', 'address', 'latitude', 'longitude', 'notes', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['ticketCode', 'type', 'title', 'clientName', 'contractNumber', 'fatCode', 'fatId', 'centralId', 'centralCode', 'odnId', 'odnCode', 'portNumber', 'installationType', 'clientIdNumber', 'clientPhone', 'visitDate', 'fatPowerDbm', 'rosetaPowerDbm', 'dropMeters', 'crew', 'sheetPhotoUri', 'onuSerial', 'area', 'priority', 'status', 'technicianName', 'address', 'latitude', 'longitude', 'notes', 'updatedAt']);
         allow delete: if (isOwner(userId) || isSupervisor()) && isValidId(userId) && isValidId(ticketId);
       }
 

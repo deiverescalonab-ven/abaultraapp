@@ -43,12 +43,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.FatPort
 import com.example.data.FatTerminal
+import com.example.data.FiberCentral
+import com.example.data.FiberOdn
+import com.example.data.InstallationKind
 import com.example.data.NetworkArea
 import com.example.data.SupportTicket
 import com.example.data.SupportType
 import com.example.data.TicketPriority
 import com.example.data.TicketStatus
+import com.example.data.UiState
 import com.example.ui.theme.AbaCobalt
 import com.example.ui.theme.AbaDanger
 import com.example.ui.theme.AbaIceBg
@@ -63,8 +68,12 @@ fun SupportScreen(
     onSelectArea: (NetworkArea?) -> Unit,
     technicianDefaultName: String,
     tickets: List<SupportTicket>,
+    centrals: List<FiberCentral>,
+    odns: List<FiberOdn>,
     fats: List<FatTerminal>,
-    onSaveTicket: (SupportTicket, () -> Unit) -> Unit,
+    activeFatPortsState: UiState<List<FatPort>>,
+    onObserveFatPorts: (String?) -> Unit,
+    onSaveTicket: (SupportTicket, SupportTicket?, () -> Unit) -> Unit,
     onDeleteItem: (collection: String, id: String, label: String) -> Unit,
     onInfoMessage: (String) -> Unit
 ) {
@@ -122,7 +131,11 @@ fun SupportScreen(
                     item {
                         EmptyStateCard(
                             title = if (selectedTab == 0) "Sin instalaciones" else "Sin reparaciones",
-                            message = "Toca el botón + para crear una nueva orden de ${activeType.label.lowercase()} con área, prioridad y GPS.",
+                            message = if (selectedTab == 0) {
+                                "Toca el botón + para registrar una instalación con Central, ODN, FAT, puerto libre, potencias dBm, cuadrilla y foto de planilla."
+                            } else {
+                                "Toca el botón + para crear una nueva orden de reparación con área, prioridad y GPS."
+                            },
                             icon = Icons.Rounded.Build
                         )
                     }
@@ -139,23 +152,63 @@ fun SupportScreen(
                             TicketPriority.MEDIA -> AbaWarning
                             TicketPriority.BAJA -> AbaCobalt
                         }
+                        val isInstall = t.type == SupportType.INSTALACION.name
                         NetworkItemCard(
-                            code = t.ticketCode.ifBlank { if (selectedTab == 0) "INST" else "REP" },
-                            title = "${t.title.ifBlank { activeType.label }} · ${t.clientName}",
+                            code = t.ticketCode.ifBlank { if (isInstall) "INST" else "REP" },
+                            title = if (isInstall) {
+                                t.clientName.ifBlank { t.title }
+                            } else {
+                                "${t.title.ifBlank { activeType.label }} · ${t.clientName}"
+                            },
                             area = t.areaEnum,
                             statusLabel = t.statusEnum.label,
                             statusColor = statusColor,
                             statusBg = statusColor.copy(alpha = 0.14f),
-                            extraBadge = t.priorityEnum.label,
-                            extraBadgeColor = prioColor,
-                            detailLine = buildString {
-                                if (t.fatCode.isNotBlank()) append("FAT: ${t.fatCode} · ")
-                                append("Téc: ${t.technicianName.ifBlank { "Sin asignar" }}")
-                            },
-                            gpsLine = if (t.latitude != 0.0 || t.longitude != 0.0) {
-                                String.format(Locale.US, "%.5f, %.5f", t.latitude, t.longitude)
+                            extraBadge = if (isInstall) t.installationKindEnum.label else t.priorityEnum.label,
+                            extraBadgeColor = if (isInstall) AbaCobalt else prioColor,
+                            detailLine = if (isInstall) {
+                                buildString {
+                                    if (t.centralCode.isNotBlank()) append("${t.centralCode} · ")
+                                    if (t.odnCode.isNotBlank()) append("${t.odnCode} · ")
+                                    if (t.fatCode.isNotBlank()) append("FAT ${t.fatCode}")
+                                    if (t.portNumber > 0L) append(" P#${t.portNumber}")
+                                    if (t.fatPowerDbm != 0.0 || t.rosetaPowerDbm != 0.0) {
+                                        if (isNotEmpty()) append(" · ")
+                                        append(
+                                            String.format(
+                                                Locale.US,
+                                                "FAT %.1f / Ros %.1f dBm",
+                                                t.fatPowerDbm,
+                                                t.rosetaPowerDbm
+                                            )
+                                        )
+                                    }
+                                    if (t.dropMeters > 0.0) {
+                                        append(String.format(Locale.US, " · %.0fm drop", t.dropMeters))
+                                    }
+                                    if (t.sheetPhotoUri.isNotBlank()) {
+                                        append(" · Planilla adj.")
+                                    }
+                                    if (isEmpty()) append("Téc: ${t.technicianName.ifBlank { "Sin asignar" }}")
+                                }
                             } else {
-                                t.address.ifBlank { "Sin dirección registrada" }
+                                buildString {
+                                    if (t.fatCode.isNotBlank()) append("FAT: ${t.fatCode} · ")
+                                    append("Téc: ${t.technicianName.ifBlank { "Sin asignar" }}")
+                                }
+                            },
+                            gpsLine = buildString {
+                                if (isInstall && t.visitDate.isNotBlank()) {
+                                    append("Visita: ${t.visitDate}")
+                                    if (t.address.isNotBlank() || t.latitude != 0.0 || t.longitude != 0.0) append(" · ")
+                                }
+                                if (t.latitude != 0.0 || t.longitude != 0.0) {
+                                    append(String.format(Locale.US, "%.5f, %.5f", t.latitude, t.longitude))
+                                } else if (t.address.isNotBlank()) {
+                                    append(t.address)
+                                } else if (isEmpty()) {
+                                    append("Sin dirección registrada")
+                                }
                             },
                             onEdit = { editingTicket = t },
                             onDelete = { deleteConfirm = t.id to t.ticketCode.ifBlank { t.clientName } }
@@ -173,10 +226,11 @@ fun SupportScreen(
                 editingTicket = SupportTicket(
                     ticketCode = code,
                     type = activeType.name,
-                    title = if (activeType == SupportType.INSTALACION) "Nueva instalación FTTH" else "Reparación de fibra",
+                    title = if (activeType == SupportType.INSTALACION) "Instalación Nueva" else "Reparación de fibra",
+                    installationType = InstallationKind.INSTALACION_NUEVA.name,
                     area = defaultArea,
                     technicianName = technicianDefaultName,
-                    fatCode = fats.firstOrNull()?.code ?: ""
+                    fatCode = if (activeType == SupportType.REPARACION) fats.firstOrNull()?.code ?: "" else ""
                 )
             },
             containerColor = AbaMagenta,
@@ -192,13 +246,35 @@ fun SupportScreen(
     }
 
     editingTicket?.let { ticket ->
-        SupportTicketDialog(
-            initial = ticket,
-            fats = fats,
-            onDismiss = { editingTicket = null },
-            onSave = { onSaveTicket(it) { editingTicket = null } },
-            onMessage = onInfoMessage
-        )
+        if (ticket.type == SupportType.INSTALACION.name) {
+            InstallationFormDialog(
+                initial = ticket,
+                centrals = centrals,
+                odns = odns,
+                fats = fats,
+                activeFatPortsState = activeFatPortsState,
+                onObserveFatPorts = onObserveFatPorts,
+                onDismiss = {
+                    onObserveFatPorts(null)
+                    editingTicket = null
+                },
+                onSave = { updated, previous ->
+                    onSaveTicket(updated, previous) {
+                        onObserveFatPorts(null)
+                        editingTicket = null
+                    }
+                },
+                onMessage = onInfoMessage
+            )
+        } else {
+            SupportTicketDialog(
+                initial = ticket,
+                fats = fats,
+                onDismiss = { editingTicket = null },
+                onSave = { onSaveTicket(it, if (ticket.id.isNotBlank()) ticket else null) { editingTicket = null } },
+                onMessage = onInfoMessage
+            )
+        }
     }
 
     deleteConfirm?.let { (id, label) ->
