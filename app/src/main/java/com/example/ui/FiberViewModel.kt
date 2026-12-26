@@ -11,6 +11,7 @@ import com.example.data.FiberOnu
 import com.example.data.FiberRepository
 import com.example.data.LogCategory
 import com.example.data.NetworkArea
+import com.example.data.Reparacion
 import com.example.data.SupportTicket
 import com.example.data.UiState
 import com.example.data.UserProfile
@@ -68,6 +69,7 @@ class FiberViewModel(
     val onusState: StateFlow<UiState<List<FiberOnu>>> = repository.observeOnus(currentUserId).toUiState()
     val fatsState: StateFlow<UiState<List<FatTerminal>>> = repository.observeFats(currentUserId).toUiState()
     val ticketsState: StateFlow<UiState<List<SupportTicket>>> = repository.observeSupportTickets(currentUserId).toUiState()
+    val reparacionesState: StateFlow<UiState<List<Reparacion>>> = repository.observeReparaciones(currentUserId).toUiState()
     val activityLogsState: StateFlow<UiState<List<ActivityLog>>> = repository.observeActivityLogs(currentUserId).toUiState()
 
     private val _selectedCentralId = MutableStateFlow<String?>(null)
@@ -229,6 +231,25 @@ class FiberViewModel(
                     _snackbarEvents.tryEmit("${ticket.typeEnum.label} ${ticket.ticketCode.uppercase()} $verb.$portMsg")
                     _notificationEvents.tryEmit(
                         "${ticket.typeEnum.label} $verb" to "${ticket.clientName} · ${ticket.statusEnum.label}"
+                    )
+                    onDone()
+                }
+                .onFailure { _snackbarEvents.tryEmit(userFriendlyFirestoreError(it)) }
+        }
+    }
+
+    fun saveReparacion(
+        repair: Reparacion,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val isNew = repair.id.isBlank()
+            repository.saveReparacion(repair)
+                .onSuccess {
+                    val verb = if (isNew) "registrada" else "actualizada"
+                    _snackbarEvents.tryEmit("Reparación #${repair.reportId.trim()} $verb en la tabla reparaciones.")
+                    _notificationEvents.tryEmit(
+                        "Reparación $verb · ID ${repair.reportId.trim()}" to "${repair.clientName} · ${repair.statusEnum.label}"
                     )
                     onDone()
                 }

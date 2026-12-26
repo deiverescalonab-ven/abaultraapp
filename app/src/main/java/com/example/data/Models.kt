@@ -403,6 +403,46 @@ data class SupportTicket(
 
 @Keep
 @IgnoreExtraProperties
+data class Reparacion(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val reportId: String = "",
+    val sourceInstallationId: String = "",
+    val clientName: String = "",
+    val clientIdNumber: String = "",
+    val clientPhone: String = "",
+    val centralId: String = "",
+    val centralCode: String = "",
+    val odnId: String = "",
+    val odnCode: String = "",
+    val fatId: String = "",
+    val fatCode: String = "",
+    val portNumber: Long = 0L,
+    val installationType: String = InstallationKind.INSTALACION_NUEVA.name,
+    val visitDate: String = "",
+    val fatPowerDbm: Double = 0.0,
+    val rosetaPowerDbm: Double = 0.0,
+    val dropMeters: Double = 0.0,
+    val crew: String = "",
+    val sheetPhotoUri: String = "",
+    val area: String = NetworkArea.AREA_1.name,
+    val status: String = TicketStatus.PENDIENTE.name,
+    val technicianName: String = "",
+    val address: String = "",
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0,
+    val repairDate: String = "",
+    val repairComments: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val areaEnum: NetworkArea get() = NetworkArea.fromRaw(area)
+    val installationKindEnum: InstallationKind get() = InstallationKind.fromRaw(installationType)
+    val statusEnum: TicketStatus get() = TicketStatus.fromRaw(status)
+}
+
+@Keep
+@IgnoreExtraProperties
 data class ActivityLog(
     @DocumentId val id: String = "",
     val userId: String = "",

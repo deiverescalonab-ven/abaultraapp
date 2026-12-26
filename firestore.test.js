@@ -412,4 +412,118 @@ test("Full Installation ticket fields validate cleanly and reject invalid instal
   );
 });
 
+test("Reparaciones collection validates full repair records, isolates owners, and rejects invalid inputs", async () => {
+  const techDb = testEnv.authenticatedContext(TECH_UID).firestore();
+  const otherDb = testEnv.authenticatedContext("other_999").firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const ts = nowPast();
 
+  const repairRef = techDb
+    .collection("users").doc(TECH_UID)
+    .collection("reparaciones").doc("REP-10482");
+
+  await assertSucceeds(
+    repairRef.set({
+      userId: TECH_UID,
+      reportId: "REP-10482",
+      sourceInstallationId: "tk_full",
+      clientName: "Maria Gomez",
+      clientIdNumber: "20123456",
+      clientPhone: "04141234567",
+      centralId: "cen_1",
+      centralCode: "CEN-01",
+      odnId: "odn_1",
+      odnCode: "ODN-01",
+      fatId: "fat_1",
+      fatCode: "FAT-01-A",
+      portNumber: 5,
+      installationType: "INSTALACION_NUEVA",
+      visitDate: "2026-12-20",
+      fatPowerDbm: -17.5,
+      rosetaPowerDbm: -19.2,
+      dropMeters: 78.0,
+      crew: "Cuadrilla Reparación #1",
+      sheetPhotoUri: "",
+      area: "AREA_1",
+      status: "COMPLETADA",
+      technicianName: "Carlos Técnico",
+      address: "Av. Bolívar Casa 14",
+      latitude: 10.491,
+      longitude: -66.854,
+      repairDate: "2026-12-26",
+      repairComments: "Se reemplazó cable drop dañado y se migró al puerto #5.",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Update editable fields (drop meters, optical power, comments)
+  await assertSucceeds(
+    repairRef.update({
+      portNumber: 6,
+      dropMeters: 82.5,
+      fatPowerDbm: -17.2,
+      rosetaPowerDbm: -18.9,
+      repairComments: "Ajuste fino de conector SC/APC.",
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Unauthenticated and cross-user reads/writes must fail
+  await assertFails(
+    unauthDb.collection("users").doc(TECH_UID).collection("reparaciones").doc("REP-10482").get()
+  );
+  await assertFails(
+    otherDb.collection("users").doc(TECH_UID).collection("reparaciones").doc("REP-10482").get()
+  );
+  await assertFails(
+    otherDb.collection("users").doc(TECH_UID).collection("reparaciones").doc("REP-X").set({
+      userId: TECH_UID,
+      reportId: "REP-X",
+      clientName: "Intruso",
+      area: "AREA_1",
+      status: "PENDIENTE",
+      technicianName: "X",
+      latitude: 10.0,
+      longitude: -66.0,
+      repairDate: "2026-12-26",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Missing reportId must fail
+  await assertFails(
+    techDb.collection("users").doc(TECH_UID).collection("reparaciones").doc("REP-BAD-1").set({
+      userId: TECH_UID,
+      reportId: "",
+      clientName: "Maria Gomez",
+      area: "AREA_1",
+      status: "PENDIENTE",
+      technicianName: "Carlos",
+      latitude: 10.0,
+      longitude: -66.0,
+      repairDate: "2026-12-26",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Negative dropMeters must fail
+  await assertFails(
+    techDb.collection("users").doc(TECH_UID).collection("reparaciones").doc("REP-BAD-2").set({
+      userId: TECH_UID,
+      reportId: "REP-BAD-2",
+      clientName: "Maria Gomez",
+      dropMeters: -5.0,
+      area: "AREA_1",
+      status: "PENDIENTE",
+      technicianName: "Carlos",
+      latitude: 10.0,
+      longitude: -66.0,
+      repairDate: "2026-12-26",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+});

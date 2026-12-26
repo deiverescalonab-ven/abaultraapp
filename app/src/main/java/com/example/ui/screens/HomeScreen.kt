@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -92,6 +93,7 @@ fun HomeScreen(
     onOpenUsers: () -> Unit,
     onOpenMap: () -> Unit,
     onOpenReports: () -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     var page by remember { mutableIntStateOf(0) }
@@ -135,6 +137,13 @@ fun HomeScreen(
             icon = Icons.Rounded.Assessment,
             testTag = "card_reportes",
             onClick = onOpenReports
+        ),
+        MenuCardSpec(
+            title = "Búsqueda",
+            subtitle = "Red, clientes y órdenes",
+            icon = Icons.Rounded.Search,
+            testTag = "card_busqueda",
+            onClick = onOpenSearch
         ),
         MenuCardSpec(
             title = "Configuración",
@@ -203,28 +212,42 @@ fun HomeScreen(
                 val rows = menuCards.chunked(columns)
                 items(rows.size) { rowIndex ->
                     val rowCards = rows[rowIndex]
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(gridSpacing)
-                    ) {
-                        rowCards.forEach { card ->
-                            ServiceGridCard(
-                                title = card.title,
-                                subtitle = card.subtitle,
-                                icon = card.icon,
-                                featured = card.featured,
-                                badgeText = card.badgeText,
-                                locked = card.locked,
-                                cardHeight = cardHeight,
-                                scale = scale,
-                                onClick = card.onClick,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag(card.testTag)
-                            )
-                        }
-                        repeat(columns - rowCards.size) {
-                            Spacer(modifier = Modifier.weight(1f))
+                    if (rowCards.size == 1) {
+                        val single = rowCards.first()
+                        ServiceWideCard(
+                            title = single.title,
+                            subtitle = single.subtitle,
+                            icon = single.icon,
+                            scale = scale,
+                            onClick = single.onClick,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag(single.testTag)
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(gridSpacing)
+                        ) {
+                            rowCards.forEach { card ->
+                                ServiceGridCard(
+                                    title = card.title,
+                                    subtitle = card.subtitle,
+                                    icon = card.icon,
+                                    featured = card.featured,
+                                    badgeText = card.badgeText,
+                                    locked = card.locked,
+                                    cardHeight = cardHeight,
+                                    scale = scale,
+                                    onClick = card.onClick,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag(card.testTag)
+                                )
+                            }
+                            repeat(columns - rowCards.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -555,6 +578,79 @@ private fun MiniKpi(value: String, label: String, scale: Float) {
                 lineHeight = (12f * scale).sp
             )
         )
+    }
+}
+
+@Composable
+private fun ServiceWideCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    scale: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape((19f * scale).dp)
+    Surface(
+        shape = shape,
+        color = Color.White,
+        shadowElevation = (3f * scale).dp,
+        modifier = modifier
+            .height((68f * scale).dp.coerceIn(60.dp, 76.dp))
+            .clip(shape)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = (16f * scale).dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy((12f * scale).dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size((38f * scale).dp)
+                    .clip(RoundedCornerShape((12f * scale).dp))
+                    .background(AbaCobalt.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = AbaCobalt,
+                    modifier = Modifier.size((22f * scale).dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        color = AbaNavy,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = (13f * scale).sp,
+                        lineHeight = (16f * scale).sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = AbaTextSecondary,
+                        fontSize = (9.6f * scale).sp,
+                        lineHeight = (12.5f * scale).sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = null,
+                tint = AbaTextSecondary.copy(alpha = 0.65f),
+                modifier = Modifier.size((18f * scale).dp)
+            )
+        }
     }
 }
 

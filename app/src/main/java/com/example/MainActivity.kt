@@ -46,6 +46,7 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NetworkScreen
 import com.example.ui.screens.NotificationsSheet
 import com.example.ui.screens.ReportsScreen
+import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.SupportScreen
@@ -89,6 +90,12 @@ private fun AbaUltraApp() {
         return
     }
 
+    MainAppFlow()
+}
+
+@Composable
+private fun MainAppFlow() {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { PreferencesManager(context.applicationContext) }
     val credentialManager = remember { CredentialManager.create(context) }
@@ -241,6 +248,7 @@ private fun AuthenticatedShell(
     val odnsState by viewModel.odnsState.collectAsStateWithLifecycle()
     val fatsState by viewModel.fatsState.collectAsStateWithLifecycle()
     val ticketsState by viewModel.ticketsState.collectAsStateWithLifecycle()
+    val reparacionesState by viewModel.reparacionesState.collectAsStateWithLifecycle()
     val logsState by viewModel.activityLogsState.collectAsStateWithLifecycle()
     val allUsersState by viewModel.allUsersState.collectAsStateWithLifecycle()
     val activeFatPortsState by viewModel.activeFatPortsState.collectAsStateWithLifecycle()
@@ -253,6 +261,7 @@ private fun AuthenticatedShell(
     val odns = (odnsState as? UiState.Success)?.data.orEmpty()
     val fats = (fatsState as? UiState.Success)?.data.orEmpty()
     val tickets = (ticketsState as? UiState.Success)?.data.orEmpty()
+    val repairs = (reparacionesState as? UiState.Success)?.data.orEmpty()
     val logs = (logsState as? UiState.Success)?.data.orEmpty()
     val unreadCount = logs.count { !it.read }
     val isSupervisor = profile?.roleEnum?.isSupervisorOrAdmin == true
@@ -284,10 +293,14 @@ private fun AuthenticatedShell(
         AppScreen.USERS -> "Usuarios" to "Gestión de roles (Supervisor / Técnico)"
         AppScreen.MAP -> "Mapa GPS" to "Cobertura en vivo · Áreas 1–4"
         AppScreen.REPORTS -> "Reportes" to "PDF diario, semanal, mensual y Excel"
+        AppScreen.SEARCH -> "Búsqueda" to "Encuentra clientes, FATs, ODNs y centrales"
         AppScreen.SETTINGS -> "Configuración" to "Perfil, avatar, clave y preferencias"
     }
 
-    val isSecondaryScreen = currentScreen == AppScreen.USERS || currentScreen == AppScreen.MAP || currentScreen == AppScreen.REPORTS
+    val isSecondaryScreen = currentScreen == AppScreen.USERS ||
+        currentScreen == AppScreen.MAP ||
+        currentScreen == AppScreen.REPORTS ||
+        currentScreen == AppScreen.SEARCH
 
     Scaffold(
         containerColor = AbaIceBg,
@@ -329,6 +342,7 @@ private fun AuthenticatedShell(
                             onOpenUsers = { currentScreen = AppScreen.USERS },
                             onOpenMap = { currentScreen = AppScreen.MAP },
                             onOpenReports = { currentScreen = AppScreen.REPORTS },
+                            onOpenSearch = { currentScreen = AppScreen.SEARCH },
                             onOpenSettings = { currentScreen = AppScreen.SETTINGS }
                         )
 
@@ -359,12 +373,14 @@ private fun AuthenticatedShell(
                             onSelectArea = viewModel::selectArea,
                             technicianDefaultName = effectiveName,
                             tickets = tickets,
+                            repairs = repairs,
                             centrals = centrals,
                             odns = odns,
                             fats = fats,
                             activeFatPortsState = activeFatPortsState,
                             onObserveFatPorts = viewModel::observePortsForFat,
                             onSaveTicket = viewModel::saveSupportTicket,
+                            onSaveReparacion = viewModel::saveReparacion,
                             onDeleteItem = viewModel::deleteItem,
                             onInfoMessage = viewModel::emitMessage
                         )
@@ -396,9 +412,23 @@ private fun AuthenticatedShell(
                             odns = odns,
                             fats = fats,
                             tickets = tickets,
+                            repairs = repairs,
                             logs = logs,
                             onReportGenerated = viewModel::emitReportLog,
                             onInfoMessage = viewModel::emitMessage
+                        )
+
+                        AppScreen.SEARCH -> SearchScreen(
+                            centrals = centrals,
+                            odns = odns,
+                            fats = fats,
+                            tickets = tickets,
+                            repairs = repairs,
+                            onOpenNetworkTab = { tab ->
+                                networkSubTab = tab
+                                currentScreen = AppScreen.NETWORK
+                            },
+                            onOpenSupport = { currentScreen = AppScreen.SUPPORT }
                         )
 
                         AppScreen.SETTINGS -> SettingsScreen(

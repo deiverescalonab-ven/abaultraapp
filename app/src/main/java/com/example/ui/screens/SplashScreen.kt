@@ -50,6 +50,7 @@ import com.example.R
 import com.example.ui.theme.AbaCobalt
 import com.example.ui.theme.AbaCyanGlow
 import com.example.ui.theme.AbaNavy
+import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -63,35 +64,37 @@ fun SplashScreen(onFinished: () -> Unit) {
     val pulse = remember { Animatable(0.85f) }
 
     LaunchedEffect(Unit) {
-        // Yield briefly so the very first frame flushes to WindowManager immediately.
-        delay(80L)
+        // Ensure at least two frames commit to WindowManager before starting animation.
+        withFrameNanos { }
+        withFrameNanos { }
+        delay(160L)
         coroutineScope {
             launch {
                 outerAngle.animateTo(
                     targetValue = 160f,
-                    animationSpec = tween(durationMillis = 1550, easing = LinearEasing)
+                    animationSpec = tween(durationMillis = 1450, easing = LinearEasing)
                 )
             }
             launch {
                 innerAngle.animateTo(
                     targetValue = 150f,
-                    animationSpec = tween(durationMillis = 1550, easing = LinearEasing)
+                    animationSpec = tween(durationMillis = 1450, easing = LinearEasing)
                 )
             }
             launch {
                 progress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 1480, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 1380, easing = FastOutSlowInEasing)
                 )
             }
             launch {
                 pulse.animateTo(
                     targetValue = 0.45f,
-                    animationSpec = tween(durationMillis = 740, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 690, easing = FastOutSlowInEasing)
                 )
                 pulse.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 740, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 690, easing = FastOutSlowInEasing)
                 )
             }
         }

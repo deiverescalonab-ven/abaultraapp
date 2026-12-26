@@ -89,7 +89,6 @@ import com.example.data.InstallationKind
 import com.example.data.PortStatus
 import com.example.data.SupportTicket
 import com.example.data.SupportType
-import com.example.data.TicketPriority
 import com.example.data.TicketStatus
 import com.example.data.UiState
 import com.example.ui.theme.AbaCobalt
@@ -125,7 +124,6 @@ fun InstallationFormDialog(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val isEditing = initial.id.isNotBlank()
-    var ticketCode by remember { mutableStateOf(initial.ticketCode) }
     var area by remember { mutableStateOf(initial.area) }
 
     var selectedCentralId by remember {
@@ -169,7 +167,6 @@ fun InstallationFormDialog(
     var crew by remember { mutableStateOf(initial.crew) }
     var sheetPhotoUri by remember { mutableStateOf(initial.sheetPhotoUri) }
     var status by remember { mutableStateOf(initial.status) }
-    var priority by remember { mutableStateOf(initial.priority) }
     var showDatePicker by remember { mutableStateOf(false) }
 
     // Cascading filtered lists
@@ -248,7 +245,7 @@ fun InstallationFormDialog(
                         )
                     )
                     Text(
-                        text = "Orden ${ticketCode.uppercase()} · Asigna red, cliente, puerto y planilla",
+                        text = "Asigna red, cliente, puerto disponible y planilla",
                         style = MaterialTheme.typography.bodySmall.copy(color = AbaTextSecondary)
                     )
                 }
@@ -698,27 +695,6 @@ fun InstallationFormDialog(
 
                 HorizontalDivider(color = Color(0xFFEEF2F9))
 
-                // Operational metadata (compact)
-                OutlinedTextField(
-                    value = ticketCode,
-                    onValueChange = { ticketCode = it.take(40) },
-                    label = { Text("Código de orden") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text("Prioridad", style = MaterialTheme.typography.labelMedium.copy(color = AbaNavy))
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    TicketPriority.entries.forEach { p ->
-                        FilterChip(
-                            selected = priority == p.name,
-                            onClick = { priority = p.name },
-                            label = { Text(p.label, maxLines = 1) }
-                        )
-                    }
-                }
                 Text("Estado", style = MaterialTheme.typography.labelMedium.copy(color = AbaNavy))
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -793,7 +769,7 @@ fun InstallationFormDialog(
 
                         val kindLabel = InstallationKind.fromRaw(installationType).label
                         val updated = initial.copy(
-                            ticketCode = ticketCode.trim().uppercase().ifBlank { "INS-${(100..999).random()}" },
+                            ticketCode = initial.ticketCode.trim().uppercase().ifBlank { "INS-${(100..999).random()}" },
                             type = SupportType.INSTALACION.name,
                             title = "$kindLabel · $trimmedName".take(120),
                             clientName = trimmedName,
@@ -815,7 +791,7 @@ fun InstallationFormDialog(
                             crew = crew.trim(),
                             sheetPhotoUri = sheetPhotoUri,
                             area = area,
-                            priority = priority,
+                            priority = initial.priority.ifBlank { "MEDIA" },
                             status = status,
                             address = address.trim(),
                             latitude = lat.toDoubleOrNull() ?: 0.0,
@@ -862,7 +838,7 @@ fun InstallationFormDialog(
 }
 
 @Composable
-private fun FormSectionHeader(icon: ImageVector, title: String) {
+internal fun FormSectionHeader(icon: ImageVector, title: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -888,7 +864,7 @@ private fun FormSectionHeader(icon: ImageVector, title: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun <T> CascadeDropdownField(
+internal fun <T> CascadeDropdownField(
     label: String,
     selectedLabel: String,
     placeholder: String,
@@ -935,7 +911,7 @@ private fun <T> CascadeDropdownField(
     }
 }
 
-private fun sanitizeNegativeDecimal(input: String): String {
+internal fun sanitizeNegativeDecimal(input: String): String {
     val cleaned = input.replace(',', '.').filter { it.isDigit() || it == '.' || it == '-' }
     if (cleaned.isEmpty()) return ""
     val unsigned = cleaned.replace("-", "")
@@ -943,7 +919,7 @@ private fun sanitizeNegativeDecimal(input: String): String {
     return "-${unsigned.take(6)}"
 }
 
-private fun parseNegativeDbm(raw: String): Double? {
+internal fun parseNegativeDbm(raw: String): Double? {
     val trimmed = raw.trim().replace(',', '.')
     if (trimmed.isEmpty()) return 0.0
     val parsed = trimmed.toDoubleOrNull() ?: return null
@@ -951,12 +927,12 @@ private fun parseNegativeDbm(raw: String): Double? {
     return if (normalized in -60.0..0.0) normalized else null
 }
 
-private fun todayIso(): String {
+internal fun todayIso(): String {
     val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
     return fmt.format(Date())
 }
 
-private fun formatIsoToDisplay(iso: String): String {
+internal fun formatIsoToDisplay(iso: String): String {
     if (iso.isBlank()) return ""
     return runCatching {
         val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -965,7 +941,7 @@ private fun formatIsoToDisplay(iso: String): String {
     }.getOrDefault(iso)
 }
 
-private fun isoToUtcMillis(iso: String): Long {
+internal fun isoToUtcMillis(iso: String): Long {
     return runCatching {
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
@@ -974,14 +950,14 @@ private fun isoToUtcMillis(iso: String): Long {
     }.getOrDefault(System.currentTimeMillis())
 }
 
-private fun utcMillisToIso(millis: Long): String {
+internal fun utcMillisToIso(millis: Long): String {
     val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
         timeZone = TimeZone.getTimeZone("UTC")
     }
     return fmt.format(Date(millis))
 }
 
-private fun copyPlanillaToInternalStorage(context: Context, uri: Uri): String? {
+internal fun copyPlanillaToInternalStorage(context: Context, uri: Uri): String? {
     return runCatching {
         val dir = File(context.filesDir, "planillas").apply { mkdirs() }
         val dest = File(dir, "planilla_${System.currentTimeMillis()}.jpg")

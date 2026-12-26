@@ -160,6 +160,10 @@ class FiberRepository(
         observeUserSubcollection(userId, "support_tickets", SupportTicket::class.java)
             .map { list -> list.sortedByDescending { it.createdAt ?: Timestamp(0, 0) } }
 
+    fun observeReparaciones(userId: String): Flow<List<Reparacion>> =
+        observeUserSubcollection(userId, "reparaciones", Reparacion::class.java)
+            .map { list -> list.sortedByDescending { it.createdAt ?: Timestamp(0, 0) } }
+
     fun observeActivityLogs(userId: String): Flow<List<ActivityLog>> =
         observeUserSubcollection(userId, "activity_logs", ActivityLog::class.java)
             .map { list -> list.sortedByDescending { it.createdAt ?: Timestamp(0, 0) } }
@@ -680,6 +684,89 @@ class FiberRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, if (ticket.id.isBlank()) OperationType.CREATE else OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveReparacion(repair: Reparacion): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/reparaciones"
+        return try {
+            val uid = requireUserId()
+            val cleanReportId = repair.reportId.trim()
+            require(cleanReportId.length in 1..60) { "Ingresa un número ID de reporte válido (1–60 caracteres)." }
+            require(repair.clientName.trim().length in 2..120) { "El nombre del cliente es obligatorio." }
+            require(repair.repairDate.trim().isNotBlank()) { "Selecciona la fecha de reparación." }
+            require(repair.portNumber in 0L..128L) { "Número de puerto inválido (0–128)." }
+            require(repair.fatPowerDbm in -60.0..15.0) { "Potencia FAT dBm fuera de rango (-60 a 15)." }
+            require(repair.rosetaPowerDbm in -60.0..15.0) { "Potencia Roseta dBm fuera de rango (-60 a 15)." }
+            require(repair.dropMeters in 0.0..10000.0) { "Metros drop inválidos (0 a 10000)." }
+
+            val col = db.collection("users").document(uid).collection("reparaciones")
+            val isNew = repair.id.isBlank()
+            val safeDocId = cleanReportId
+                .replace(Regex("[^a-zA-Z0-9_\\-]"), "-")
+                .trim('-')
+                .take(120)
+            val docRef = if (isNew) {
+                if (safeDocId.isNotBlank()) col.document(safeDocId) else col.document()
+            } else {
+                col.document(repair.id)
+            }
+            path = docRef.path
+
+            if (isNew && docRef.get().await().exists()) {
+                return Result.failure(IllegalStateException("Ya existe una reparación registrada con el ID de reporte $cleanReportId."))
+            }
+
+            val safeKind = InstallationKind.fromRaw(repair.installationType).name
+            val fields = mapOf(
+                "reportId" to cleanReportId,
+                "sourceInstallationId" to repair.sourceInstallationId.trim().take(128),
+                "clientName" to repair.clientName.trim().take(120),
+                "clientIdNumber" to repair.clientIdNumber.trim().take(30),
+                "clientPhone" to repair.clientPhone.trim().take(30),
+                "centralId" to repair.centralId.trim().take(128),
+                "centralCode" to repair.centralCode.trim().take(40),
+                "odnId" to repair.odnId.trim().take(128),
+                "odnCode" to repair.odnCode.trim().take(40),
+                "fatId" to repair.fatId.trim().take(128),
+                "fatCode" to repair.fatCode.trim().take(40),
+                "portNumber" to repair.portNumber,
+                "installationType" to safeKind,
+                "visitDate" to repair.visitDate.trim().take(20),
+                "fatPowerDbm" to repair.fatPowerDbm,
+                "rosetaPowerDbm" to repair.rosetaPowerDbm,
+                "dropMeters" to repair.dropMeters,
+                "crew" to repair.crew.trim().take(500),
+                "sheetPhotoUri" to repair.sheetPhotoUri.trim().take(500),
+                "area" to repair.area,
+                "status" to repair.status,
+                "technicianName" to repair.technicianName.trim().ifBlank { auth.currentUser?.displayName ?: "Técnico" }.take(100),
+                "address" to repair.address.trim().take(240),
+                "latitude" to repair.latitude.coerceIn(-90.0, 90.0),
+                "longitude" to repair.longitude.coerceIn(-180.0, 180.0),
+                "repairDate" to repair.repairDate.trim().take(20),
+                "repairComments" to repair.repairComments.trim().take(1000),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            // Always writes exclusively to `reparaciones` without modifying original installation records
+            if (isNew) {
+                docRef.set(fields + mapOf("userId" to uid, "createdAt" to FieldValue.serverTimestamp())).await()
+                logActivityInternal(
+                    uid,
+                    "Reparación · Reporte $cleanReportId",
+                    "${repair.clientName.trim()} — Fecha ${repair.repairDate.trim()} (${repair.statusEnum.label})",
+                    LogCategory.REPARACION,
+                    repair.area
+                )
+            } else {
+                docRef.update(fields).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, if (repair.id.isBlank()) OperationType.CREATE else OperationType.UPDATE, path)
             Result.failure(e)
         }
     }

@@ -90,7 +90,7 @@ import com.example.ui.theme.AbaTextMuted
 import com.example.ui.theme.AbaTextSecondary
 
 enum class AppScreen {
-    HOME, NETWORK, SUPPORT, USERS, MAP, REPORTS, SETTINGS
+    HOME, NETWORK, SUPPORT, USERS, MAP, REPORTS, SEARCH, SETTINGS
 }
 
 enum class MainTab(

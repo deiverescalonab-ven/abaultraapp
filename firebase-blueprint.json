@@ -170,6 +170,44 @@
       },
       "required": ["userId", "ticketCode", "type", "title", "clientName", "contractNumber", "fatCode", "onuSerial", "area", "priority", "status", "technicianName", "address", "latitude", "longitude", "createdAt", "updatedAt"]
     },
+    "Reparacion": {
+      "title": "Reparacion",
+      "description": "Registro independiente de reparación precargado desde una instalación previa, sin modificar la instalación original.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "reportId": { "type": "string" },
+        "sourceInstallationId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "clientIdNumber": { "type": "string" },
+        "clientPhone": { "type": "string" },
+        "centralId": { "type": "string" },
+        "centralCode": { "type": "string" },
+        "odnId": { "type": "string" },
+        "odnCode": { "type": "string" },
+        "fatId": { "type": "string" },
+        "fatCode": { "type": "string" },
+        "portNumber": { "type": "integer" },
+        "installationType": { "type": "string", "enum": ["INSTALACION_NUEVA", "MUDANZA", ""] },
+        "visitDate": { "type": "string" },
+        "fatPowerDbm": { "type": "number" },
+        "rosetaPowerDbm": { "type": "number" },
+        "dropMeters": { "type": "number" },
+        "crew": { "type": "string" },
+        "sheetPhotoUri": { "type": "string" },
+        "area": { "type": "string", "enum": ["AREA_1", "AREA_2", "AREA_3", "AREA_4"] },
+        "status": { "type": "string", "enum": ["PENDIENTE", "EN_PROCESO", "COMPLETADA", "CANCELADA"] },
+        "technicianName": { "type": "string" },
+        "address": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "repairDate": { "type": "string" },
+        "repairComments": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "reportId", "clientName", "area", "status", "technicianName", "repairDate", "createdAt", "updatedAt"]
+    },
     "ActivityLog": {
       "title": "ActivityLog",
       "description": "Bitácora de actividades y notificaciones.",
@@ -194,7 +232,8 @@
     "/users/{userId}/onus/{onuId}": { "schema": { "$ref": "#/entities/FiberOnu" }, "description": "ONUs registradas." },
     "/users/{userId}/fats/{fatId}": { "schema": { "$ref": "#/entities/FatTerminal" }, "description": "Terminales FAT." },
     "/users/{userId}/fats/{fatId}/ports/{portId}": { "schema": { "$ref": "#/entities/FatPort" }, "description": "Puertos individuales de una FAT." },
-    "/users/{userId}/support_tickets/{ticketId}": { "schema": { "$ref": "#/entities/SupportTicket" }, "description": "Instalaciones y reparaciones." },
+    "/users/{userId}/support_tickets/{ticketId}": { "schema": { "$ref": "#/entities/SupportTicket" }, "description": "Instalaciones y soporte." },
+    "/users/{userId}/reparaciones/{repairId}": { "schema": { "$ref": "#/entities/Reparacion" }, "description": "Reparaciones independientes con ID de reporte." },
     "/users/{userId}/activity_logs/{logId}": { "schema": { "$ref": "#/entities/ActivityLog" }, "description": "Bitácora de actividades." }
   }
 }
