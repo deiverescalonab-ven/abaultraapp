@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
 private const val BOOTSTRAPPED_ADMIN_EMAIL = "deiver.escalonab@gmail.com"
+private const val BOOTSTRAPPED_SUPERVISOR_EMAIL = "escalonab7@gmail.com"
 
 class FiberRepository(
     private val db: FirebaseFirestore,
@@ -178,7 +179,15 @@ class FiberRepository(
             val snap = docRef.get().await()
             val isBootstrappedAdmin = currentUser.isEmailVerified &&
                 currentUser.email?.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true) == true
+            val isBootstrappedSupervisor = currentUser.isEmailVerified &&
+                currentUser.email?.equals(BOOTSTRAPPED_SUPERVISOR_EMAIL, ignoreCase = true) == true
             if (!snap.exists()) {
+                val initialRole = when {
+                    isBootstrappedAdmin -> UserRole.ADMIN.name
+                    isBootstrappedSupervisor -> UserRole.SUPERVISOR.name
+                    else -> UserRole.TECNICO.name
+                }
+                val initialArea = if (isBootstrappedAdmin || isBootstrappedSupervisor) "TODAS" else NetworkArea.AREA_1.name
                 val payload = mapOf(
                     "uid" to uid,
                     "displayName" to (currentUser.displayName?.take(100)?.ifBlank { "Técnico aba ultra" } ?: "Técnico aba ultra"),
@@ -186,8 +195,8 @@ class FiberRepository(
                     "phone" to "",
                     "photoUrl" to (currentUser.photoUrl?.toString()?.take(500) ?: ""),
                     "avatarKey" to "default",
-                    "role" to if (isBootstrappedAdmin) UserRole.ADMIN.name else UserRole.TECNICO.name,
-                    "assignedArea" to if (isBootstrappedAdmin) "TODAS" else NetworkArea.AREA_1.name,
+                    "role" to initialRole,
+                    "assignedArea" to initialArea,
                     "biometricEnabled" to false,
                     "notificationsEnabled" to true,
                     "active" to true,
@@ -199,6 +208,25 @@ class FiberRepository(
                     uid = uid,
                     title = "Bienvenido a aba ultra",
                     message = "Tu cuenta está sincronizada en tiempo real con Firebase.",
+                    category = LogCategory.SISTEMA,
+                    area = "TODAS"
+                )
+            } else if (
+                isBootstrappedSupervisor &&
+                snap.getString("role") != UserRole.SUPERVISOR.name &&
+                snap.getString("role") != UserRole.ADMIN.name
+            ) {
+                docRef.update(
+                    mapOf(
+                        "role" to UserRole.SUPERVISOR.name,
+                        "assignedArea" to "TODAS",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                logActivityInternal(
+                    uid = uid,
+                    title = "Rol actualizado a Supervisor",
+                    message = "Tu cuenta ahora tiene acceso a todos los menús de aba ultra.",
                     category = LogCategory.SISTEMA,
                     area = "TODAS"
                 )

@@ -527,3 +527,225 @@ test("Reparaciones collection validates full repair records, isolates owners, an
     })
   );
 });
+
+test("Bootstrapped verified supervisor escalonab7@gmail.com can create, upgrade own profile to SUPERVISOR, and list users (but not ADMIN)", async () => {
+  const BOOT_SUP_UID = "boot_sup_001";
+  const ts = nowPast();
+  const bootSupDb = testEnv.authenticatedContext(BOOT_SUP_UID, {
+    email: "escalonab7@gmail.com",
+    email_verified: true,
+  }).firestore();
+
+  // Can create profile directly as SUPERVISOR
+  await assertSucceeds(
+    bootSupDb.collection("users").doc(BOOT_SUP_UID).set({
+      uid: BOOT_SUP_UID,
+      displayName: "Supervisor aba ultra",
+      email: "escalonab7@gmail.com",
+      role: "SUPERVISOR",
+      assignedArea: "TODAS",
+      biometricEnabled: false,
+      notificationsEnabled: true,
+      active: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Can list users
+  await assertSucceeds(bootSupDb.collection("users").get());
+
+  // Cannot escalate self to ADMIN
+  await assertFails(
+    bootSupDb.collection("users").doc(BOOT_SUP_UID).update({
+      role: "ADMIN",
+      assignedArea: "TODAS",
+      updatedAt: new Date(Date.now() - 50),
+    })
+  );
+
+  // Existing TECNICO profile for escalonab7@gmail.com can self-upgrade to SUPERVISOR
+  const EXISTING_UID = "boot_sup_existing";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("users").doc(EXISTING_UID).set({
+      uid: EXISTING_UID,
+      displayName: "Cuenta Activa",
+      email: "escalonab7@gmail.com",
+      role: "TECNICO",
+      assignedArea: "AREA_1",
+      biometricEnabled: false,
+      notificationsEnabled: true,
+      active: true,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  const existingDb = testEnv.authenticatedContext(EXISTING_UID, {
+    email: "escalonab7@gmail.com",
+    email_verified: true,
+  }).firestore();
+
+  await assertSucceeds(
+    existingDb.collection("users").doc(EXISTING_UID).update({
+      role: "SUPERVISOR",
+      assignedArea: "TODAS",
+      updatedAt: new Date(Date.now() - 50),
+    })
+  );
+
+  // Unverified escalonab7@gmail.com cannot self-upgrade
+  const UNVERIFIED_UID = "boot_sup_unverified";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("users").doc(UNVERIFIED_UID).set({
+      uid: UNVERIFIED_UID,
+      displayName: "No Verificado",
+      email: "escalonab7@gmail.com",
+      role: "TECNICO",
+      assignedArea: "AREA_1",
+      biometricEnabled: false,
+      notificationsEnabled: true,
+      active: true,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  const unverifiedDb = testEnv.authenticatedContext(UNVERIFIED_UID, {
+    email: "escalonab7@gmail.com",
+    email_verified: false,
+  }).firestore();
+
+  await assertFails(
+    unverifiedDb.collection("users").doc(UNVERIFIED_UID).update({
+      role: "SUPERVISOR",
+      assignedArea: "TODAS",
+      updatedAt: new Date(Date.now() - 50),
+    })
+  );
+});
+
+test("Suspended users lose operational & supervisor access, ADMIN is protected, and re-authorization restores access", async () => {
+  const ts = nowPast();
+  const SUSP_TECH_UID = "susp_tech_01";
+  const SUSP_SUP_UID = "susp_sup_02";
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ADMIN_UID).set({
+      uid: ADMIN_UID,
+      displayName: "Admin Principal",
+      email: "deiver.escalonab@gmail.com",
+      role: "ADMIN",
+      assignedArea: "TODAS",
+      biometricEnabled: false,
+      notificationsEnabled: true,
+      active: true,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await db.collection("users").doc(SUP_UID).set({
+      uid: SUP_UID,
+      displayName: "Supervisor Activo",
+      email: "sup@example.com",
+      role: "SUPERVISOR",
+      assignedArea: "TODAS",
+      biometricEnabled: false,
+      notificationsEnabled: true,
+      active: true,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await db.collection("users").doc(SUSP_TECH_UID).set({
+      uid: SUSP_TECH_UID,
+      displayName: "Técnico Suspendido",
+      email: "techsusp@example.com",
+      role: "TECNICO",
+      assignedArea: "AREA_1",
+      biometricEnabled: false,
+      notificationsEnabled: true,
+      active: true,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await db.collection("users").doc(SUSP_SUP_UID).set({
+      uid: SUSP_SUP_UID,
+      displayName: "Supervisor Suspendido",
+      email: "supsusp@example.com",
+      role: "SUPERVISOR",
+      assignedArea: "TODAS",
+      biometricEnabled: false,
+      notificationsEnabled: true,
+      active: false,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  const supDb = testEnv.authenticatedContext(SUP_UID).firestore();
+  const suspTechDb = testEnv.authenticatedContext(SUSP_TECH_UID).firestore();
+  const suspSupDb = testEnv.authenticatedContext(SUSP_SUP_UID).firestore();
+
+  // Supervisor cannot suspend or modify ADMIN
+  await assertFails(
+    supDb.collection("users").doc(ADMIN_UID).update({
+      active: false,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+  await assertFails(
+    supDb.collection("users").doc(ADMIN_UID).update({
+      role: "TECNICO",
+      updatedAt: new Date(Date.now() - 90),
+    })
+  );
+
+  // Supervisor suspends technician
+  await assertSucceeds(
+    supDb.collection("users").doc(SUSP_TECH_UID).update({
+      active: false,
+      updatedAt: new Date(Date.now() - 80),
+    })
+  );
+
+  // Suspended technician can still read own profile (to display SuspendedAccessScreen)
+  await assertSucceeds(suspTechDb.collection("users").doc(SUSP_TECH_UID).get());
+
+  // Suspended technician is blocked from reading/writing operational data
+  await assertFails(suspTechDb.collection("users").doc(SUSP_TECH_UID).collection("centrals").get());
+  await assertFails(
+    suspTechDb.collection("users").doc(SUSP_TECH_UID).collection("centrals").doc("c1").set({
+      userId: SUSP_TECH_UID,
+      code: "CEN-01",
+      name: "Central Norte",
+      area: "AREA_1",
+      address: "Av 1",
+      latitude: 10.49,
+      longitude: -66.85,
+      capacityPorts: 100,
+      status: "ACTIVA",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Suspended supervisor cannot list users or modify anyone
+  await assertFails(suspSupDb.collection("users").get());
+  await assertFails(
+    suspSupDb.collection("users").doc(SUSP_TECH_UID).update({
+      active: true,
+      updatedAt: new Date(Date.now() - 60),
+    })
+  );
+
+  // Active supervisor re-authorizes technician -> access restored
+  await assertSucceeds(
+    supDb.collection("users").doc(SUSP_TECH_UID).update({
+      active: true,
+      updatedAt: new Date(Date.now() - 50),
+    })
+  );
+  await assertSucceeds(suspTechDb.collection("users").doc(SUSP_TECH_UID).collection("centrals").get());
+});
+
+

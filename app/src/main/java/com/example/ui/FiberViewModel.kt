@@ -19,6 +19,7 @@ import com.example.data.UserRole
 import com.example.data.userFriendlyFirestoreError
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -29,6 +30,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -64,13 +68,29 @@ class FiberViewModel(
             )
 
     val profileState: StateFlow<UiState<UserProfile?>> = repository.observeProfile(currentUserId).toUiState()
-    val centralsState: StateFlow<UiState<List<FiberCentral>>> = repository.observeCentrals(currentUserId).toUiState()
-    val odnsState: StateFlow<UiState<List<FiberOdn>>> = repository.observeOdns(currentUserId).toUiState()
-    val onusState: StateFlow<UiState<List<FiberOnu>>> = repository.observeOnus(currentUserId).toUiState()
-    val fatsState: StateFlow<UiState<List<FatTerminal>>> = repository.observeFats(currentUserId).toUiState()
-    val ticketsState: StateFlow<UiState<List<SupportTicket>>> = repository.observeSupportTickets(currentUserId).toUiState()
-    val reparacionesState: StateFlow<UiState<List<Reparacion>>> = repository.observeReparaciones(currentUserId).toUiState()
-    val activityLogsState: StateFlow<UiState<List<ActivityLog>>> = repository.observeActivityLogs(currentUserId).toUiState()
+
+    private val isAccountActiveFlow: Flow<Boolean> = profileState
+        .map { state ->
+            when (state) {
+                is UiState.Success -> state.data?.active ?: false
+                else -> false
+            }
+        }
+        .distinctUntilChanged()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun <T> Flow<List<T>>.whenAccountActive(): Flow<List<T>> =
+        isAccountActiveFlow.flatMapLatest { active ->
+            if (active) this else flowOf(emptyList())
+        }
+
+    val centralsState: StateFlow<UiState<List<FiberCentral>>> = repository.observeCentrals(currentUserId).whenAccountActive().toUiState()
+    val odnsState: StateFlow<UiState<List<FiberOdn>>> = repository.observeOdns(currentUserId).whenAccountActive().toUiState()
+    val onusState: StateFlow<UiState<List<FiberOnu>>> = repository.observeOnus(currentUserId).whenAccountActive().toUiState()
+    val fatsState: StateFlow<UiState<List<FatTerminal>>> = repository.observeFats(currentUserId).whenAccountActive().toUiState()
+    val ticketsState: StateFlow<UiState<List<SupportTicket>>> = repository.observeSupportTickets(currentUserId).whenAccountActive().toUiState()
+    val reparacionesState: StateFlow<UiState<List<Reparacion>>> = repository.observeReparaciones(currentUserId).whenAccountActive().toUiState()
+    val activityLogsState: StateFlow<UiState<List<ActivityLog>>> = repository.observeActivityLogs(currentUserId).whenAccountActive().toUiState()
 
     private val _selectedCentralId = MutableStateFlow<String?>(null)
     val selectedCentralId: StateFlow<String?> = _selectedCentralId.asStateFlow()
@@ -305,15 +325,32 @@ class FiberViewModel(
         }
     }
 
+    fun verifyAccessStatus() {
+        viewModelScope.launch {
+            repository.ensureUserProfile()
+                .onSuccess {
+                    val active = (profileState.value as? UiState.Success)?.data?.active ?: false
+                    val msg = if (active) {
+                        "Acceso autorizado."
+                    } else {
+                        "Tu cuenta sigue suspendida o sin autorización. Contacta a un Supervisor."
+                    }
+                    _snackbarEvents.tryEmit(msg)
+                }
+                .onFailure { _snackbarEvents.tryEmit(userFriendlyFirestoreError(it)) }
+        }
+    }
+
     fun updateUserBySupervisor(
         targetUid: String,
         newRole: UserRole,
         assignedArea: String,
-        active: Boolean
+        active: Boolean,
+        feedbackMessage: String = "Permisos de usuario actualizados."
     ) {
         viewModelScope.launch {
             repository.updateUserBySupervisor(targetUid, newRole, assignedArea, active)
-                .onSuccess { _snackbarEvents.tryEmit("Rol y permisos actualizados.") }
+                .onSuccess { _snackbarEvents.tryEmit(feedbackMessage) }
                 .onFailure { _snackbarEvents.tryEmit(userFriendlyFirestoreError(it)) }
         }
     }

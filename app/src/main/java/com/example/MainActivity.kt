@@ -41,6 +41,7 @@ import com.example.ui.screens.AbaCurvedHeader
 import com.example.ui.screens.AbaFloatingBottomBar
 import com.example.ui.screens.AppScreen
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.CheckingAccessScreen
 import com.example.ui.screens.CoverageMapScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NetworkScreen
@@ -50,6 +51,7 @@ import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.SupportScreen
+import com.example.ui.screens.SuspendedAccessScreen
 import com.example.ui.screens.UsersScreen
 import com.example.ui.theme.AbaIceBg
 import com.example.ui.theme.AbaUltraTheme
@@ -244,6 +246,34 @@ private fun AuthenticatedShell(
     var showAlertsSheet by remember { mutableStateOf(false) }
 
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
+    val profile = (profileState as? UiState.Success)?.data
+    val effectiveName = profile?.displayName?.ifBlank { userDisplayName } ?: userDisplayName
+
+    if (profileState is UiState.Loading) {
+        CheckingAccessScreen()
+        return
+    }
+
+    if (profile != null && !profile.active) {
+        Scaffold(
+            containerColor = AbaIceBg,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        ) { _ ->
+            LaunchedEffect(Unit) {
+                viewModel.snackbarEvents.collect { msg ->
+                    snackbarHostState.showSnackbar(msg)
+                }
+            }
+            SuspendedAccessScreen(
+                displayName = effectiveName,
+                email = profile.email.ifBlank { userEmail },
+                onRetryAccess = viewModel::verifyAccessStatus,
+                onSignOut = onSignOut
+            )
+        }
+        return
+    }
+
     val centralsState by viewModel.centralsState.collectAsStateWithLifecycle()
     val odnsState by viewModel.odnsState.collectAsStateWithLifecycle()
     val fatsState by viewModel.fatsState.collectAsStateWithLifecycle()
@@ -256,7 +286,6 @@ private fun AuthenticatedShell(
     val selectedCentralId by viewModel.selectedCentralId.collectAsStateWithLifecycle()
     val selectedOdnId by viewModel.selectedOdnId.collectAsStateWithLifecycle()
 
-    val profile = (profileState as? UiState.Success)?.data
     val centrals = (centralsState as? UiState.Success)?.data.orEmpty()
     val odns = (odnsState as? UiState.Success)?.data.orEmpty()
     val fats = (fatsState as? UiState.Success)?.data.orEmpty()
@@ -265,8 +294,18 @@ private fun AuthenticatedShell(
     val logs = (logsState as? UiState.Success)?.data.orEmpty()
     val unreadCount = logs.count { !it.read }
     val isSupervisor = profile?.roleEnum?.isSupervisorOrAdmin == true
-    val effectiveName = profile?.displayName?.ifBlank { userDisplayName } ?: userDisplayName
     val effectiveAvatarKey = profile?.avatarKey ?: "default"
+
+    val isRestrictedForTechnician = !isSupervisor && (
+        currentScreen == AppScreen.NETWORK ||
+            currentScreen == AppScreen.USERS ||
+            currentScreen == AppScreen.REPORTS
+        )
+    LaunchedEffect(isRestrictedForTechnician) {
+        if (isRestrictedForTechnician) {
+            currentScreen = AppScreen.HOME
+        }
+    }
 
     BackHandler(enabled = currentScreen != AppScreen.HOME) {
         currentScreen = AppScreen.HOME
@@ -290,7 +329,7 @@ private fun AuthenticatedShell(
         AppScreen.HOME -> "Servicios" to "Control centralizado de fibra óptica"
         AppScreen.NETWORK -> "Red Fibra" to "Centrales, ODNs, FATs y puertos"
         AppScreen.SUPPORT -> "Soporte" to "Instalaciones y reparaciones en campo"
-        AppScreen.USERS -> "Usuarios" to "Gestión de roles (Supervisor / Técnico)"
+        AppScreen.USERS -> "Usuarios" to "Acceso, suspensiones y roles"
         AppScreen.MAP -> "Mapa GPS" to "Cobertura en vivo · Áreas 1–4"
         AppScreen.REPORTS -> "Reportes" to "PDF diario, semanal, mensual y Excel"
         AppScreen.SEARCH -> "Búsqueda" to "Encuentra clientes, FATs, ODNs y centrales"
@@ -346,27 +385,29 @@ private fun AuthenticatedShell(
                             onOpenSettings = { currentScreen = AppScreen.SETTINGS }
                         )
 
-                        AppScreen.NETWORK -> NetworkScreen(
-                            selectedTab = networkSubTab,
-                            onTabChange = { networkSubTab = it },
-                            selectedArea = selectedArea,
-                            onSelectArea = viewModel::selectArea,
-                            selectedCentralId = selectedCentralId,
-                            onSelectCentral = viewModel::selectCentral,
-                            selectedOdnId = selectedOdnId,
-                            onSelectOdn = viewModel::selectOdn,
-                            centrals = centrals,
-                            odns = odns,
-                            fats = fats,
-                            activeFatPortsState = activeFatPortsState,
-                            onObserveFatPorts = viewModel::observePortsForFat,
-                            onSaveCentral = viewModel::saveCentral,
-                            onSaveOdn = viewModel::saveOdn,
-                            onSaveFat = viewModel::saveFat,
-                            onUpdateFatPort = viewModel::updateFatPort,
-                            onDeleteItem = viewModel::deleteItem,
-                            onInfoMessage = viewModel::emitMessage
-                        )
+                        AppScreen.NETWORK -> if (isSupervisor) {
+                            NetworkScreen(
+                                selectedTab = networkSubTab,
+                                onTabChange = { networkSubTab = it },
+                                selectedArea = selectedArea,
+                                onSelectArea = viewModel::selectArea,
+                                selectedCentralId = selectedCentralId,
+                                onSelectCentral = viewModel::selectCentral,
+                                selectedOdnId = selectedOdnId,
+                                onSelectOdn = viewModel::selectOdn,
+                                centrals = centrals,
+                                odns = odns,
+                                fats = fats,
+                                activeFatPortsState = activeFatPortsState,
+                                onObserveFatPorts = viewModel::observePortsForFat,
+                                onSaveCentral = viewModel::saveCentral,
+                                onSaveOdn = viewModel::saveOdn,
+                                onSaveFat = viewModel::saveFat,
+                                onUpdateFatPort = viewModel::updateFatPort,
+                                onDeleteItem = viewModel::deleteItem,
+                                onInfoMessage = viewModel::emitMessage
+                            )
+                        }
 
                         AppScreen.SUPPORT -> SupportScreen(
                             selectedArea = selectedArea,
@@ -385,13 +426,15 @@ private fun AuthenticatedShell(
                             onInfoMessage = viewModel::emitMessage
                         )
 
-                        AppScreen.USERS -> UsersScreen(
-                            currentUserId = viewModel.currentUserId,
-                            isSupervisor = isSupervisor,
-                            allUsersState = allUsersState,
-                            onLoadUsers = viewModel::startSupervisorUsersListener,
-                            onUpdateUser = viewModel::updateUserBySupervisor
-                        )
+                        AppScreen.USERS -> if (isSupervisor) {
+                            UsersScreen(
+                                currentUserId = viewModel.currentUserId,
+                                isSupervisor = isSupervisor,
+                                allUsersState = allUsersState,
+                                onLoadUsers = viewModel::startSupervisorUsersListener,
+                                onUpdateUser = viewModel::updateUserBySupervisor
+                            )
+                        }
 
                         AppScreen.MAP -> CoverageMapScreen(
                             centrals = centrals,
@@ -400,23 +443,28 @@ private fun AuthenticatedShell(
                             tickets = tickets,
                             selectedArea = selectedArea,
                             onSelectArea = viewModel::selectArea,
+                            canAddNetwork = isSupervisor,
                             onAddNetworkClick = {
-                                networkSubTab = 0
-                                currentScreen = AppScreen.NETWORK
+                                if (isSupervisor) {
+                                    networkSubTab = 0
+                                    currentScreen = AppScreen.NETWORK
+                                }
                             }
                         )
 
-                        AppScreen.REPORTS -> ReportsScreen(
-                            ownerName = effectiveName,
-                            centrals = centrals,
-                            odns = odns,
-                            fats = fats,
-                            tickets = tickets,
-                            repairs = repairs,
-                            logs = logs,
-                            onReportGenerated = viewModel::emitReportLog,
-                            onInfoMessage = viewModel::emitMessage
-                        )
+                        AppScreen.REPORTS -> if (isSupervisor) {
+                            ReportsScreen(
+                                ownerName = effectiveName,
+                                centrals = centrals,
+                                odns = odns,
+                                fats = fats,
+                                tickets = tickets,
+                                repairs = repairs,
+                                logs = logs,
+                                onReportGenerated = viewModel::emitReportLog,
+                                onInfoMessage = viewModel::emitMessage
+                            )
+                        }
 
                         AppScreen.SEARCH -> SearchScreen(
                             centrals = centrals,
@@ -424,9 +472,12 @@ private fun AuthenticatedShell(
                             fats = fats,
                             tickets = tickets,
                             repairs = repairs,
+                            canOpenNetwork = isSupervisor,
                             onOpenNetworkTab = { tab ->
-                                networkSubTab = tab
-                                currentScreen = AppScreen.NETWORK
+                                if (isSupervisor) {
+                                    networkSubTab = tab
+                                    currentScreen = AppScreen.NETWORK
+                                }
                             },
                             onOpenSupport = { currentScreen = AppScreen.SUPPORT }
                         )
@@ -465,7 +516,15 @@ private fun AuthenticatedShell(
 
             AbaFloatingBottomBar(
                 currentScreen = currentScreen,
-                onSelectScreen = { currentScreen = it },
+                isSupervisor = isSupervisor,
+                onSelectScreen = { target ->
+                    val allowed = isSupervisor || (
+                        target != AppScreen.NETWORK &&
+                            target != AppScreen.USERS &&
+                            target != AppScreen.REPORTS
+                        )
+                    if (allowed) currentScreen = target
+                },
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }

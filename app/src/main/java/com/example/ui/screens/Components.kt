@@ -404,9 +404,15 @@ fun AbaCurvedHeader(
 @Composable
 fun AbaFloatingBottomBar(
     currentScreen: AppScreen,
+    isSupervisor: Boolean = true,
     onSelectScreen: (AppScreen) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val visibleTabs = if (isSupervisor) {
+        MainTab.entries
+    } else {
+        MainTab.entries.filter { it != MainTab.NETWORK }
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -428,7 +434,7 @@ fun AbaFloatingBottomBar(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MainTab.entries.forEach { tab ->
+                visibleTabs.forEach { tab ->
                     val selected = tab.screen == currentScreen
                     Column(
                         modifier = Modifier

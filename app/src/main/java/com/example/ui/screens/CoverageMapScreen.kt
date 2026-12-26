@@ -73,6 +73,7 @@ fun CoverageMapScreen(
     tickets: List<SupportTicket>,
     selectedArea: NetworkArea?,
     onSelectArea: (NetworkArea?) -> Unit,
+    canAddNetwork: Boolean = true,
     onAddNetworkClick: () -> Unit
 ) {
     var scale by remember { mutableFloatStateOf(1f) }
@@ -134,14 +135,16 @@ fun CoverageMapScreen(
                         style = MaterialTheme.typography.bodyMedium.copy(color = AbaTextSecondary),
                         textAlign = TextAlign.Center
                     )
-                    Button(
-                        onClick = onAddNetworkClick,
-                        colors = ButtonDefaults.buttonColors(containerColor = AbaCobalt),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Text("Registrar en Red")
+                    if (canAddNetwork) {
+                        Button(
+                            onClick = onAddNetworkClick,
+                            colors = ButtonDefaults.buttonColors(containerColor = AbaCobalt),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text("Registrar en Red")
+                        }
                     }
                 }
             }

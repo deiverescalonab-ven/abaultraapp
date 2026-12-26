@@ -99,60 +99,96 @@ fun HomeScreen(
     var page by remember { mutableIntStateOf(0) }
     val pendingTickets = tickets.count { it.status == TicketStatus.PENDIENTE.name || it.status == TicketStatus.EN_PROCESO.name }
 
-    val menuCards = listOf(
-        MenuCardSpec(
-            title = "Red Fibra",
-            subtitle = "${centrals.size} cent · ${odns.size} ODN · ${fats.size} FAT",
-            icon = Icons.Rounded.Hub,
-            featured = true,
-            badgeText = "Activo",
-            testTag = "card_red_fibra",
-            onClick = onOpenNetwork
-        ),
-        MenuCardSpec(
-            title = "Soporte",
-            subtitle = "$pendingTickets órdenes activas",
-            icon = Icons.Rounded.Build,
-            testTag = "card_soporte",
-            onClick = onOpenSupport
-        ),
-        MenuCardSpec(
-            title = "Usuarios",
-            subtitle = if (isSupervisor) "Gestión y roles" else "Solo Supervisores",
-            icon = Icons.Rounded.Group,
-            locked = !isSupervisor,
-            testTag = "card_usuarios",
-            onClick = onOpenUsers
-        ),
-        MenuCardSpec(
-            title = "Mapa GPS",
-            subtitle = "Cobertura en vivo",
-            icon = Icons.Rounded.Map,
-            testTag = "card_mapa_gps",
-            onClick = onOpenMap
-        ),
-        MenuCardSpec(
-            title = "Reportes",
-            subtitle = "PDF diario, sem, mes y Excel",
-            icon = Icons.Rounded.Assessment,
-            testTag = "card_reportes",
-            onClick = onOpenReports
-        ),
-        MenuCardSpec(
-            title = "Búsqueda",
-            subtitle = "Red, clientes y órdenes",
-            icon = Icons.Rounded.Search,
-            testTag = "card_busqueda",
-            onClick = onOpenSearch
-        ),
-        MenuCardSpec(
-            title = "Configuración",
-            subtitle = "Perfil, avatar y clave",
-            icon = Icons.Rounded.Settings,
-            testTag = "card_configuracion",
-            onClick = onOpenSettings
+    val menuCards = if (isSupervisor) {
+        listOf(
+            MenuCardSpec(
+                title = "Red Fibra",
+                subtitle = "${centrals.size} cent · ${odns.size} ODN · ${fats.size} FAT",
+                icon = Icons.Rounded.Hub,
+                featured = true,
+                badgeText = "Activo",
+                testTag = "card_red_fibra",
+                onClick = onOpenNetwork
+            ),
+            MenuCardSpec(
+                title = "Soporte",
+                subtitle = "$pendingTickets órdenes activas",
+                icon = Icons.Rounded.Build,
+                testTag = "card_soporte",
+                onClick = onOpenSupport
+            ),
+            MenuCardSpec(
+                title = "Usuarios",
+                subtitle = "Gestión y roles",
+                icon = Icons.Rounded.Group,
+                testTag = "card_usuarios",
+                onClick = onOpenUsers
+            ),
+            MenuCardSpec(
+                title = "Mapa GPS",
+                subtitle = "Cobertura en vivo",
+                icon = Icons.Rounded.Map,
+                testTag = "card_mapa_gps",
+                onClick = onOpenMap
+            ),
+            MenuCardSpec(
+                title = "Reportes",
+                subtitle = "PDF diario, sem, mes y Excel",
+                icon = Icons.Rounded.Assessment,
+                testTag = "card_reportes",
+                onClick = onOpenReports
+            ),
+            MenuCardSpec(
+                title = "Búsqueda",
+                subtitle = "Red, clientes y órdenes",
+                icon = Icons.Rounded.Search,
+                testTag = "card_busqueda",
+                onClick = onOpenSearch
+            ),
+            MenuCardSpec(
+                title = "Configuración",
+                subtitle = "Perfil, avatar y clave",
+                icon = Icons.Rounded.Settings,
+                testTag = "card_configuracion",
+                onClick = onOpenSettings
+            )
         )
-    )
+    } else {
+        listOf(
+            MenuCardSpec(
+                title = "Soporte",
+                subtitle = "$pendingTickets órdenes activas",
+                icon = Icons.Rounded.Build,
+                featured = true,
+                badgeText = "Activo",
+                testTag = "card_soporte",
+                onClick = onOpenSupport
+            ),
+            MenuCardSpec(
+                title = "Mapa GPS",
+                subtitle = "Cobertura en vivo",
+                icon = Icons.Rounded.Map,
+                testTag = "card_mapa_gps",
+                onClick = onOpenMap
+            ),
+            MenuCardSpec(
+                title = "Búsqueda",
+                subtitle = "Red, clientes y órdenes",
+                icon = Icons.Rounded.Search,
+                testTag = "card_busqueda",
+                onClick = onOpenSearch
+            ),
+            MenuCardSpec(
+                title = "Configuración",
+                subtitle = "Perfil, avatar y clave",
+                icon = Icons.Rounded.Settings,
+                testTag = "card_configuracion",
+                onClick = onOpenSettings
+            )
+        )
+    }
+
+    val effectivePage = if (isSupervisor) page else 0
 
     BoxWithConstraints(
         modifier = Modifier
@@ -208,7 +244,7 @@ fun HomeScreen(
                 }
             }
 
-            if (page == 0) {
+            if (effectivePage == 0) {
                 val rows = menuCards.chunked(columns)
                 items(rows.size) { rowIndex ->
                     val rowCards = rows[rowIndex]
@@ -351,68 +387,70 @@ fun HomeScreen(
                 }
             }
 
-            // Pagination controls matching reference
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            // Pagination controls (area overview & Red Fibra shortcut only for Supervisors)
+            if (isSupervisor) {
+                item {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(AbaSuccess)
-                        )
-                        Text(
-                            text = if (page == 0) "Menú principal · 1/2" else "Áreas 1–4 · 2/2",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                color = AbaTextSecondary,
-                                fontSize = (11f * scale).sp
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(AbaSuccess)
                             )
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (page > 0) Color.White else Color.White.copy(alpha = 0.6f),
-                            shadowElevation = if (page > 0) 4.dp else 1.dp
-                        ) {
-                            IconButton(
-                                onClick = { page = 0 },
-                                enabled = page > 0,
-                                modifier = Modifier.testTag("home_page_prev")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "Anterior",
-                                    tint = if (page > 0) AbaNavy else AbaTextSecondary.copy(alpha = 0.4f),
-                                    modifier = Modifier.size(20.dp)
+                            Text(
+                                text = if (effectivePage == 0) "Menú principal · 1/2" else "Áreas 1–4 · 2/2",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = AbaTextSecondary,
+                                    fontSize = (11f * scale).sp
                                 )
-                            }
+                            )
                         }
-                        Surface(
-                            shape = CircleShape,
-                            color = AbaRoyalDeep,
-                            shadowElevation = 6.dp
-                        ) {
-                            IconButton(
-                                onClick = { page = if (page == 0) 1 else 0 },
-                                modifier = Modifier.testTag("home_page_next")
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (effectivePage > 0) Color.White else Color.White.copy(alpha = 0.6f),
+                                shadowElevation = if (effectivePage > 0) 4.dp else 1.dp
                             ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                    contentDescription = "Siguiente vista",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                IconButton(
+                                    onClick = { page = 0 },
+                                    enabled = effectivePage > 0,
+                                    modifier = Modifier.testTag("home_page_prev")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = "Anterior",
+                                        tint = if (effectivePage > 0) AbaNavy else AbaTextSecondary.copy(alpha = 0.4f),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = AbaRoyalDeep,
+                                shadowElevation = 6.dp
+                            ) {
+                                IconButton(
+                                    onClick = { page = if (effectivePage == 0) 1 else 0 },
+                                    modifier = Modifier.testTag("home_page_next")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                        contentDescription = "Siguiente vista",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }

@@ -107,6 +107,7 @@ fun SearchScreen(
     fats: List<FatTerminal>,
     tickets: List<SupportTicket>,
     repairs: List<Reparacion> = emptyList(),
+    canOpenNetwork: Boolean = true,
     onOpenNetworkTab: (Int) -> Unit,
     onOpenSupport: () -> Unit
 ) {
@@ -557,29 +558,30 @@ fun SearchScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                Button(
-                    onClick = {
-                        selectedResult = null
-                        when (item.category) {
-                            SearchCategory.CENTRAL -> onOpenNetworkTab(0)
-                            SearchCategory.ODN -> onOpenNetworkTab(1)
-                            SearchCategory.FAT -> onOpenNetworkTab(2)
-                            SearchCategory.INSTALACION, SearchCategory.REPARACION -> onOpenSupport()
-                            SearchCategory.ALL -> onOpenNetworkTab(0)
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AbaCobalt),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        when (item.category) {
-                            SearchCategory.CENTRAL, SearchCategory.ODN, SearchCategory.FAT -> "Abrir en Red Fibra"
-                            else -> "Abrir en Soporte"
-                        }
-                    )
+                val isNetworkItem = item.category == SearchCategory.CENTRAL ||
+                    item.category == SearchCategory.ODN ||
+                    item.category == SearchCategory.FAT ||
+                    item.category == SearchCategory.ALL
+                if (!isNetworkItem || canOpenNetwork) {
+                    Button(
+                        onClick = {
+                            selectedResult = null
+                            when (item.category) {
+                                SearchCategory.CENTRAL -> onOpenNetworkTab(0)
+                                SearchCategory.ODN -> onOpenNetworkTab(1)
+                                SearchCategory.FAT -> onOpenNetworkTab(2)
+                                SearchCategory.INSTALACION, SearchCategory.REPARACION -> onOpenSupport()
+                                SearchCategory.ALL -> onOpenNetworkTab(0)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AbaCobalt),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (isNetworkItem) "Abrir en Red Fibra" else "Abrir en Soporte")
+                    }
                 }
             }
         }
