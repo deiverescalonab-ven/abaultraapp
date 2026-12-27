@@ -218,32 +218,6 @@ fun HomeScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(gridSpacing)
         ) {
-            // Live KPI strip
-            item {
-                Surface(
-                    shape = RoundedCornerShape((16f * scale).dp),
-                    color = Color.White,
-                    shadowElevation = 2.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = (13f * scale).dp, vertical = (10f * scale).dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        MiniKpi("${centrals.size}", "Centrales", scale)
-                        MiniDivider(scale)
-                        MiniKpi("${odns.size}", "ODNs", scale)
-                        MiniDivider(scale)
-                        MiniKpi("${fats.size}", "FATs", scale)
-                        MiniDivider(scale)
-                        MiniKpi("$pendingTickets", "Soporte", scale)
-                    }
-                }
-            }
-
             if (effectivePage == 0) {
                 val rows = menuCards.chunked(columns)
                 items(rows.size) { rowIndex ->
@@ -597,29 +571,6 @@ private fun ServiceGridCard(
 }
 
 @Composable
-private fun MiniKpi(value: String, label: String, scale: Float) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium.copy(
-                color = AbaNavy,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = (14.5f * scale).sp,
-                lineHeight = (18f * scale).sp
-            )
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                color = AbaTextSecondary,
-                fontSize = (9.5f * scale).sp,
-                lineHeight = (12f * scale).sp
-            )
-        )
-    }
-}
-
-@Composable
 private fun ServiceWideCard(
     title: String,
     subtitle: String,
@@ -690,14 +641,4 @@ private fun ServiceWideCard(
             )
         }
     }
-}
-
-@Composable
-private fun MiniDivider(scale: Float) {
-    Box(
-        modifier = Modifier
-            .width(1.dp)
-            .height((22f * scale).dp)
-            .background(Color(0xFFE2E8F4))
-    )
 }

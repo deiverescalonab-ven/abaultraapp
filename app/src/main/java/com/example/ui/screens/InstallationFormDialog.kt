@@ -1,10 +1,14 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +33,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Groups
@@ -63,6 +68,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -189,6 +195,57 @@ fun InstallationFormDialog(
     // Observe ports for currently selected FAT in real time
     LaunchedEffect(selectedFatId) {
         onObserveFatPorts(selectedFatId.ifBlank { null })
+    }
+
+    var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val path = pendingCameraPath
+        pendingCameraPath = null
+        if (success && path != null) {
+            val tempFile = File(path)
+            if (tempFile.exists()) {
+                val savedUri = copyPlanillaToInternalStorage(context, Uri.fromFile(tempFile))
+                tempFile.delete()
+                if (savedUri != null) {
+                    sheetPhotoUri = savedUri
+                    onMessage("Fotografía tomada y adjuntada correctamente.")
+                } else {
+                    onMessage("No se pudo guardar la fotografía.")
+                }
+            }
+        } else if (path != null) {
+            runCatching { File(path).delete() }
+        }
+    }
+
+    fun launchCameraCapture() {
+        val pair = createCameraCaptureFileAndUri(context)
+        if (pair == null) {
+            onMessage("No se pudo preparar la cámara.")
+            return
+        }
+        val (file, uri) = pair
+        pendingCameraPath = file.absolutePath
+        runCatching {
+            cameraLauncher.launch(uri)
+        }.onFailure {
+            pendingCameraPath = null
+            file.delete()
+            onMessage("No se encontró una app de cámara disponible.")
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            onMessage("Permiso de cámara denegado. Puedes seleccionar una foto desde la galería.")
+        }
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -676,21 +733,49 @@ fun InstallationFormDialog(
                         }
                     }
                 }
-                OutlinedButton(
-                    onClick = {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("install_attach_photo_button")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (sheetPhotoUri.isBlank()) "Adjuntar foto de planilla" else "Cambiar foto de planilla")
+                    Button(
+                        onClick = {
+                            val hasCam = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (hasCam) {
+                                launchCameraCapture()
+                            } else {
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AbaCobalt),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("install_take_photo_button")
+                    ) {
+                        Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Tomar foto", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("install_attach_photo_button")
+                    ) {
+                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Galería", maxLines = 1)
+                    }
                 }
 
                 HorizontalDivider(color = Color(0xFFEEF2F9))
@@ -969,3 +1054,17 @@ internal fun copyPlanillaToInternalStorage(context: Context, uri: Uri): String? 
         Uri.fromFile(dest).toString()
     }.getOrNull()
 }
+
+internal fun createCameraCaptureFileAndUri(context: Context): Pair<File, Uri>? {
+    return runCatching {
+        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+        val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        file to uri
+    }.getOrNull()
+}
+
