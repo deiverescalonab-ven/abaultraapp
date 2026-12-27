@@ -120,6 +120,7 @@ fun ReportsScreen(
     val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
     var isExportingPdf by remember { mutableStateOf(false) }
     var isExportingExcel by remember { mutableStateOf(false) }
+    var isExportingInstallationsExcel by remember { mutableStateOf(false) }
 
     val existingDays = remember(centrals, odns, fats, tickets, repairs, logs) {
         buildSet {
@@ -234,7 +235,7 @@ fun ReportsScreen(
         isExportingExcel = true
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                ExportHelper.generateFullCsvExcel(
+                ExportHelper.downloadAllActivitiesXlsx(
                     context = context,
                     centrals = centrals,
                     odns = odns,
@@ -245,13 +246,39 @@ fun ReportsScreen(
                 )
             }
             isExportingExcel = false
-            result.onSuccess { file ->
+            result.onSuccess { saved ->
                 onReportGenerated(
-                    "Excel CSV",
-                    "Exportación total (${centrals.size + odns.size + fats.size + tickets.size + repairs.size + logs.size} filas)."
+                    "Excel XLSX",
+                    "Descarga directa: ${saved.fileName} (${centrals.size + odns.size + fats.size + tickets.size + repairs.size + logs.size} registros)."
                 )
-                ExportHelper.shareFile(context, file, "text/csv", "Descargar Excel (CSV) aba ultra")
-            }.onFailure { onInfoMessage("Error exportando Excel: ${it.localizedMessage}") }
+                onInfoMessage("Descargado en ${saved.locationLabel}")
+            }.onFailure { onInfoMessage("Error descargando Excel (.xlsx): ${it.localizedMessage}") }
+        }
+    }
+
+    fun downloadInstallationsByFatExcel() {
+        if (isExportingInstallationsExcel) return
+        val totalInstallations = tickets.count { it.typeEnum == SupportType.INSTALACION }
+        if (totalInstallations == 0) {
+            onInfoMessage("Aún no hay instalaciones registradas para descargar.")
+            return
+        }
+        isExportingInstallationsExcel = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                ExportHelper.downloadInstallationsByFatXlsx(
+                    context = context,
+                    tickets = tickets
+                )
+            }
+            isExportingInstallationsExcel = false
+            result.onSuccess { saved ->
+                onReportGenerated(
+                    "Excel XLSX Instalaciones",
+                    "Descarga directa: ${saved.fileName} ($totalInstallations instalaciones por FAT y puerto)."
+                )
+                onInfoMessage("Descargado en ${saved.locationLabel}")
+            }.onFailure { onInfoMessage("Error descargando instalaciones (.xlsx): ${it.localizedMessage}") }
         }
     }
 
@@ -901,6 +928,9 @@ fun ReportsScreen(
 
         // 6. Full Excel Export Card
         item {
+            val totalInstallations = remember(tickets) {
+                tickets.count { it.typeEnum == SupportType.INSTALACION }
+            }
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = Color.White,
@@ -909,11 +939,11 @@ fun ReportsScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Exportación completa a Excel",
+                        "Descargas a Excel",
                         style = MaterialTheme.typography.titleSmall.copy(color = AbaNavy, fontWeight = FontWeight.Bold)
                     )
                     Text(
-                        "Descarga todas las actividades (${centrals.size} centrales, ${odns.size} ODNs, ${fats.size} FATs, ${tickets.size} instalaciones, ${repairs.size} reparaciones y ${logs.size} eventos) en CSV UTF-8 compatible con Excel.",
+                        "Descarga archivos Excel (.xlsx) directamente en la carpeta Descargas del dispositivo: todas las actividades (${centrals.size} centrales, ${odns.size} ODNs, ${fats.size} FATs, $totalInstallations instalaciones, ${repairs.size} reparaciones y ${logs.size} eventos) o únicamente las instalaciones agrupadas por FAT y puerto ascendente.",
                         style = MaterialTheme.typography.bodySmall.copy(color = AbaTextSecondary)
                     )
                     Button(
@@ -929,11 +959,31 @@ fun ReportsScreen(
                         if (isExportingExcel) {
                             CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Exportando Excel...", fontWeight = FontWeight.Bold)
+                            Text("Descargando .xlsx...", fontWeight = FontWeight.Bold)
                         } else {
                             Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Descargar todas las actividades (Excel)", fontWeight = FontWeight.Bold)
+                            Text("Descargar todas las actividades (.xlsx)", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Button(
+                        onClick = ::downloadInstallationsByFatExcel,
+                        enabled = !isExportingInstallationsExcel,
+                        colors = ButtonDefaults.buttonColors(containerColor = AbaCobalt),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("btn_download_installations_excel")
+                    ) {
+                        if (isExportingInstallationsExcel) {
+                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Descargando .xlsx...", fontWeight = FontWeight.Bold)
+                        } else {
+                            Icon(Icons.Rounded.Hub, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Instalaciones por FAT y puerto (.xlsx)", fontWeight = FontWeight.Bold)
                         }
                     }
                 }

@@ -164,6 +164,322 @@ object ExportHelper {
         file
     }
 
+    fun generateInstallationsByFatCsvExcel(
+        context: Context,
+        tickets: List<SupportTicket>
+    ): Result<File> = runCatching {
+        val installations = tickets
+            .filter { it.typeEnum == SupportType.INSTALACION }
+            .sortedWith(
+                compareBy<SupportTicket>(
+                    { if (it.fatCode.isBlank()) 1 else 0 },
+                    { it.fatCode.trim().uppercase(Locale.ROOT) },
+                    { if (it.portNumber <= 0L) Long.MAX_VALUE else it.portNumber },
+                    { it.clientName.trim().lowercase(Locale.ROOT) }
+                )
+            )
+
+        val file = File(
+            exportDir(context),
+            "aba_ultra_instalaciones_por_fat_${fileStampFormat.format(Date())}.csv"
+        )
+        val sb = StringBuilder()
+        sb.append('\uFEFF')
+        sb.appendLine("FAT,PUERTO,AREA,CENTRAL,ODN,CLIENTE,CEDULA,TELEFONO,TIPO_INSTALACION,ESTADO,FECHA_VISITA,POTENCIA_FAT_DBM,POTENCIA_ROSETA_DBM,DROP_M,DIRECCION,COORDENADAS,TECNICO,CUADRILLA,NOTAS")
+
+        fun esc(v: Any?): String = "\"${(v?.toString() ?: "").replace("\"", "\"\"")}\""
+
+        installations.forEach { t ->
+            val fatLabel = t.fatCode.trim().ifBlank { "SIN FAT" }.uppercase(Locale.ROOT)
+            val portLabel = if (t.portNumber > 0L) t.portNumber.toString() else "SIN PUERTO"
+            val coords = if (t.latitude != 0.0 || t.longitude != 0.0) {
+                String.format(Locale.US, "%.6f, %.6f", t.latitude, t.longitude)
+            } else {
+                ""
+            }
+            val visitLabel = t.visitDate.ifBlank { dayKey(t.createdAt) }
+            sb.appendLine(
+                listOf(
+                    fatLabel,
+                    portLabel,
+                    t.areaEnum.shortLabel,
+                    t.centralCode,
+                    t.odnCode,
+                    t.clientName,
+                    t.clientIdNumber,
+                    t.clientPhone,
+                    t.installationKindEnum.label,
+                    t.statusEnum.label,
+                    visitLabel,
+                    t.fatPowerDbm,
+                    t.rosetaPowerDbm,
+                    t.dropMeters,
+                    t.address,
+                    coords,
+                    t.technicianName,
+                    t.crew,
+                    t.notes
+                ).joinToString(",") { esc(it) }
+            )
+        }
+
+        FileOutputStream(file).use { it.write(sb.toString().toByteArray(Charsets.UTF_8)) }
+        file
+    }
+
+    fun downloadAllActivitiesXlsx(
+        context: Context,
+        centrals: List<FiberCentral>,
+        odns: List<FiberOdn>,
+        fats: List<FatTerminal>,
+        tickets: List<SupportTicket>,
+        repairs: List<Reparacion> = emptyList(),
+        logs: List<ActivityLog>
+    ): Result<SavedDownload> {
+        val sortedInstalls = tickets
+            .filter { it.typeEnum == SupportType.INSTALACION }
+            .sortedWith(
+                compareBy<SupportTicket>(
+                    { if (it.fatCode.isBlank()) 1 else 0 },
+                    { it.fatCode.trim().uppercase(Locale.ROOT) },
+                    { if (it.portNumber <= 0L) Long.MAX_VALUE else it.portNumber },
+                    { it.clientName.trim().lowercase(Locale.ROOT) }
+                )
+            )
+
+        val summarySheet = XlsxSheet(
+            name = "Resumen",
+            headers = listOf("MÓDULO", "CANTIDAD", "FECHA GENERACIÓN"),
+            rows = listOf(
+                listOf(XlsxCell.of("Centrales"), XlsxCell.of(centrals.size), XlsxCell.of(timestampFormat.format(Date()))),
+                listOf(XlsxCell.of("ODNs"), XlsxCell.of(odns.size), XlsxCell.of("")),
+                listOf(XlsxCell.of("FATs"), XlsxCell.of(fats.size), XlsxCell.of("")),
+                listOf(XlsxCell.of("Instalaciones"), XlsxCell.of(sortedInstalls.size), XlsxCell.of("")),
+                listOf(XlsxCell.of("Reparaciones"), XlsxCell.of(repairs.size), XlsxCell.of("")),
+                listOf(XlsxCell.of("Eventos bitácora"), XlsxCell.of(logs.size), XlsxCell.of(""))
+            )
+        )
+
+        val centralsSheet = XlsxSheet(
+            name = "Centrales",
+            headers = listOf("FECHA", "ÁREA", "CÓDIGO", "NOMBRE", "CAPACIDAD PUERTOS", "ESTADO", "DIRECCIÓN", "LAT", "LNG", "NOTAS"),
+            rows = centrals.map { c ->
+                listOf(
+                    XlsxCell.of(dayKey(c.createdAt)),
+                    XlsxCell.of(c.areaEnum.shortLabel),
+                    XlsxCell.of(c.code),
+                    XlsxCell.of(c.name),
+                    XlsxCell.of(c.capacityPorts),
+                    XlsxCell.of(c.statusEnum.label),
+                    XlsxCell.of(c.address),
+                    XlsxCell.of(c.latitude),
+                    XlsxCell.of(c.longitude),
+                    XlsxCell.of(c.notes)
+                )
+            }
+        )
+
+        val odnsSheet = XlsxSheet(
+            name = "ODNs",
+            headers = listOf("FECHA", "ÁREA", "CENTRAL", "CÓDIGO", "NOMBRE", "SPLITTER", "CAPACIDAD FATs", "ESTADO", "LAT", "LNG", "NOTAS"),
+            rows = odns.map { o ->
+                listOf(
+                    XlsxCell.of(dayKey(o.createdAt)),
+                    XlsxCell.of(o.areaEnum.shortLabel),
+                    XlsxCell.of(o.centralCode),
+                    XlsxCell.of(o.code),
+                    XlsxCell.of(o.name),
+                    XlsxCell.of(o.splitterRatio),
+                    XlsxCell.of(o.capacityFats),
+                    XlsxCell.of(o.statusEnum.label),
+                    XlsxCell.of(o.latitude),
+                    XlsxCell.of(o.longitude),
+                    XlsxCell.of(o.notes)
+                )
+            }
+        )
+
+        val fatsSheet = XlsxSheet(
+            name = "FATs",
+            headers = listOf("FECHA", "ÁREA", "ODN / NODO", "CÓDIGO", "NOMBRE", "PUERTOS USADOS", "TOTAL PUERTOS", "POTENCIA (dBm)", "ESTADO", "LAT", "LNG", "NOTAS"),
+            rows = fats.map { f ->
+                listOf(
+                    XlsxCell.of(dayKey(f.createdAt)),
+                    XlsxCell.of(f.areaEnum.shortLabel),
+                    XlsxCell.of(f.odnCode.ifBlank { f.nodeCode }),
+                    XlsxCell.of(f.code),
+                    XlsxCell.of(f.name),
+                    XlsxCell.of(f.usedPorts),
+                    XlsxCell.of(f.totalPorts),
+                    XlsxCell.of(f.opticalPowerDbm),
+                    XlsxCell.of(f.statusEnum.label),
+                    XlsxCell.of(f.latitude),
+                    XlsxCell.of(f.longitude),
+                    XlsxCell.of(f.notes)
+                )
+            }
+        )
+
+        val installationsSheet = buildInstallationsByFatSheet(sortedInstalls)
+
+        val repairsSheet = XlsxSheet(
+            name = "Reparaciones",
+            headers = listOf("FECHA REP.", "ID REPORTE", "ÁREA", "FAT", "PUERTO", "CLIENTE", "CÉDULA", "TELÉFONO", "POT. FAT (dBm)", "POT. ROSETA (dBm)", "DROP (m)", "ESTADO", "TÉCNICO", "COMENTARIOS"),
+            rows = repairs.map { r ->
+                listOf(
+                    XlsxCell.of(r.repairDate.ifBlank { dayKey(r.createdAt) }),
+                    XlsxCell.of(r.reportId),
+                    XlsxCell.of(r.areaEnum.shortLabel),
+                    XlsxCell.of(r.fatCode.trim().ifBlank { "SIN FAT" }.uppercase(Locale.ROOT)),
+                    if (r.portNumber > 0L) XlsxCell.of(r.portNumber) else XlsxCell.of("SIN PUERTO"),
+                    XlsxCell.of(r.clientName),
+                    XlsxCell.of(r.clientIdNumber),
+                    XlsxCell.of(r.clientPhone),
+                    XlsxCell.of(r.fatPowerDbm),
+                    XlsxCell.of(r.rosetaPowerDbm),
+                    XlsxCell.of(r.dropMeters),
+                    XlsxCell.of(r.statusEnum.label),
+                    XlsxCell.of(r.technicianName),
+                    XlsxCell.of(r.repairComments)
+                )
+            }
+        )
+
+        val logsSheet = XlsxSheet(
+            name = "Bitácora",
+            headers = listOf("FECHA", "CATEGORÍA", "ÁREA", "TÍTULO", "MENSAJE", "ESTADO"),
+            rows = logs.map { l ->
+                listOf(
+                    XlsxCell.of(dayKey(l.createdAt)),
+                    XlsxCell.of(l.category),
+                    XlsxCell.of(l.area),
+                    XlsxCell.of(l.title),
+                    XlsxCell.of(l.message),
+                    XlsxCell.of(if (l.read) "LEÍDO" else "NUEVO")
+                )
+            }
+        )
+
+        val fileName = "aba_ultra_actividades_${fileStampFormat.format(Date())}.xlsx"
+        return XlsxWriter.saveXlsxToDownloads(
+            context = context,
+            fileName = fileName,
+            sheets = listOf(summarySheet, centralsSheet, odnsSheet, fatsSheet, installationsSheet, repairsSheet, logsSheet)
+        )
+    }
+
+    fun downloadInstallationsByFatXlsx(
+        context: Context,
+        tickets: List<SupportTicket>
+    ): Result<SavedDownload> {
+        val sortedInstalls = tickets
+            .filter { it.typeEnum == SupportType.INSTALACION }
+            .sortedWith(
+                compareBy<SupportTicket>(
+                    { if (it.fatCode.isBlank()) 1 else 0 },
+                    { it.fatCode.trim().uppercase(Locale.ROOT) },
+                    { if (it.portNumber <= 0L) Long.MAX_VALUE else it.portNumber },
+                    { it.clientName.trim().lowercase(Locale.ROOT) }
+                )
+            )
+
+        val detailSheet = buildInstallationsByFatSheet(sortedInstalls)
+
+        val groupedSummaryRows = sortedInstalls
+            .groupBy { it.fatCode.trim().ifBlank { "SIN FAT" }.uppercase(Locale.ROOT) }
+            .entries
+            .sortedWith(compareBy({ if (it.key == "SIN FAT") 1 else 0 }, { it.key }))
+            .map { (fatKey, items) ->
+                val sample = items.first()
+                val portsList = items
+                    .mapNotNull { if (it.portNumber > 0L) it.portNumber else null }
+                    .sorted()
+                    .distinct()
+                    .joinToString(", ") { "#$it" }
+                    .ifBlank { "-" }
+                val totalDrop = items.sumOf { it.dropMeters }
+                listOf(
+                    XlsxCell.of(fatKey),
+                    XlsxCell.of(sample.areaEnum.shortLabel),
+                    XlsxCell.of(sample.centralCode),
+                    XlsxCell.of(sample.odnCode),
+                    XlsxCell.of(items.size),
+                    XlsxCell.of(portsList),
+                    XlsxCell.of(totalDrop)
+                )
+            }
+
+        val summarySheet = XlsxSheet(
+            name = "Resumen por FAT",
+            headers = listOf("FAT", "ÁREA", "CENTRAL", "ODN", "CANT. INSTALACIONES", "PUERTOS OCUPADOS", "DROP TOTAL (m)"),
+            rows = groupedSummaryRows
+        )
+
+        val fileName = "aba_ultra_instalaciones_por_fat_${fileStampFormat.format(Date())}.xlsx"
+        return XlsxWriter.saveXlsxToDownloads(
+            context = context,
+            fileName = fileName,
+            sheets = listOf(detailSheet, summarySheet)
+        )
+    }
+
+    private fun buildInstallationsByFatSheet(installations: List<SupportTicket>): XlsxSheet {
+        return XlsxSheet(
+            name = "Instalaciones por FAT",
+            headers = listOf(
+                "FAT",
+                "PUERTO",
+                "ÁREA",
+                "CENTRAL",
+                "ODN",
+                "CLIENTE",
+                "CÉDULA",
+                "TELÉFONO",
+                "TIPO INSTALACIÓN",
+                "ESTADO",
+                "FECHA VISITA",
+                "POT. FAT (dBm)",
+                "POT. ROSETA (dBm)",
+                "DROP (m)",
+                "DIRECCIÓN",
+                "COORDENADAS",
+                "TÉCNICO",
+                "CUADRILLA",
+                "NOTAS"
+            ),
+            rows = installations.map { t ->
+                val fatLabel = t.fatCode.trim().ifBlank { "SIN FAT" }.uppercase(Locale.ROOT)
+                val portCell = if (t.portNumber > 0L) XlsxCell.of(t.portNumber) else XlsxCell.of("SIN PUERTO")
+                val coords = if (t.latitude != 0.0 || t.longitude != 0.0) {
+                    String.format(Locale.US, "%.6f, %.6f", t.latitude, t.longitude)
+                } else {
+                    ""
+                }
+                listOf(
+                    XlsxCell.of(fatLabel),
+                    portCell,
+                    XlsxCell.of(t.areaEnum.shortLabel),
+                    XlsxCell.of(t.centralCode),
+                    XlsxCell.of(t.odnCode),
+                    XlsxCell.of(t.clientName),
+                    XlsxCell.of(t.clientIdNumber),
+                    XlsxCell.of(t.clientPhone),
+                    XlsxCell.of(t.installationKindEnum.label),
+                    XlsxCell.of(t.statusEnum.label),
+                    XlsxCell.of(t.visitDate.ifBlank { dayKey(t.createdAt) }),
+                    XlsxCell.of(t.fatPowerDbm),
+                    XlsxCell.of(t.rosetaPowerDbm),
+                    XlsxCell.of(t.dropMeters),
+                    XlsxCell.of(t.address),
+                    XlsxCell.of(coords),
+                    XlsxCell.of(t.technicianName),
+                    XlsxCell.of(t.crew),
+                    XlsxCell.of(t.notes)
+                )
+            }
+        )
+    }
+
     fun generatePeriodPdfReport(
         context: Context,
         periodTitle: String,
